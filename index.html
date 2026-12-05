@@ -280,6 +280,63 @@
     transition:transform .12s;
   }
   .btn:active{transform:scale(.97);}
+  .btn-ad{
+    background:linear-gradient(180deg,#ffe066,#ff8a00);
+    box-shadow:0 10px 24px rgba(255,138,0,.4),inset 0 2px 0 rgba(255,255,255,.6);
+    color:#5a2a00;
+  }
+  .btn-danger{
+    background:linear-gradient(180deg,#ff8fa3,#e11d48);
+    box-shadow:0 10px 24px rgba(225,29,72,.4),inset 0 2px 0 rgba(255,255,255,.4);
+    color:#fff;margin-top:10px;
+  }
+  .gameover-msg{
+    text-align:center;font-size:14px;font-weight:700;line-height:1.35;
+    color:#cfd6ff;padding:14px 8px 4px;letter-spacing:.02em;
+    min-height:44px;display:flex;align-items:center;justify-content:center;
+  }
+  .gameover-msg.best{
+    color:#ffe066;font-size:15px;font-weight:900;
+    text-shadow:0 0 12px rgba(255,224,102,.6);
+  }
+  .score-delta{
+    display:block;text-align:center;font-size:11px;font-weight:800;
+    letter-spacing:.12em;color:#8b94c9;margin-top:-4px;padding-bottom:8px;
+    min-height:16px;
+  }
+  .score-delta.close{color:#ffb84a;}
+  .score-delta.beat{color:#7ef0a0;}
+  .continues-count{
+    display:inline-block;margin-left:6px;padding:2px 8px;border-radius:999px;
+    background:rgba(0,0,0,.25);font-size:11px;font-weight:900;
+  }
+  .ad-modal{
+    position:fixed;inset:0;z-index:200;background:#000;
+    display:none;align-items:center;justify-content:center;flex-direction:column;
+    color:#fff;padding:20px;
+  }
+  .ad-modal.show{display:flex;}
+  .ad-content{text-align:center;max-width:400px;}
+  .ad-label{font-size:10px;letter-spacing:.3em;font-weight:900;color:#666;margin-bottom:20px;}
+  .ad-title{
+    font-size:24px;font-weight:900;margin-bottom:30px;
+    background:linear-gradient(180deg,#fff,#888);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  .ad-countdown{
+    font-size:80px;font-weight:900;margin-bottom:30px;
+    background:linear-gradient(180deg,#fff,#666);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    font-variant-numeric:tabular-nums;
+  }
+  .ad-skip-btn{
+    padding:14px 32px;border:0;border-radius:14px;cursor:pointer;
+    font-family:inherit;font-size:14px;font-weight:900;letter-spacing:.1em;
+    background:linear-gradient(180deg,#9fe0ff,#4fb8f0);color:#08122b;
+    transition:transform .12s,opacity .2s;
+  }
+  .ad-skip-btn:disabled{background:rgba(255,255,255,.1);color:#666;cursor:not-allowed;}
+  .ad-skip-btn:not(:disabled):active{transform:scale(.97);}
 
   .settings-card{
     width:min(88vw,360px);padding:22px 22px 20px;border-radius:26px;text-align:left;
@@ -375,8 +432,20 @@
   <div class="card">
     <div class="card-title">GAME OVER</div>
     <div class="final-row"><span>SCORE</span><b id="finalScore">0</b></div>
+    <div class="score-delta" id="scoreDelta"></div>
     <div class="final-row"><span>BEST</span><b id="finalBest">0</b></div>
-    <button class="btn" id="restartBtn">PLAY AGAIN</button>
+    <div class="gameover-msg" id="gameoverMsg"></div>
+    <button class="btn btn-ad" id="watchAdBtn">&#9654; WATCH AD FOR A LIFE <span class="continues-count" id="continuesCount">&times;5</span></button>
+    <button class="btn btn-danger" id="restartBtn">END GAME</button>
+  </div>
+</div>
+
+<div class="ad-modal" id="adModal">
+  <div class="ad-content">
+    <div class="ad-label">SIMULATED AD</div>
+    <div class="ad-title">Your ad could be here</div>
+    <div class="ad-countdown" id="adCountdown">5</div>
+    <button class="ad-skip-btn" id="adSkipBtn" disabled>SKIP IN 5</button>
   </div>
 </div>
 
@@ -504,6 +573,9 @@
   var displayScore = 0;
   var scoreAnimId = 0;
   var masterMuted = localStorage.getItem('brickdrop.muted') === '1';
+  var continuesLeft = 5;
+  var adInProgress = false;
+  var adTimer = null;
 
   var settings = { sfxOn: true, sfxVol: 0.7, musicOn: true, musicVol: 0.35, speechOn: true, hapticsOn: true };
   try {
@@ -872,7 +944,7 @@
   function saveState() {
     try {
       localStorage.setItem('brickdrop.state', JSON.stringify({
-        board: board, tray: tray, hold: hold, score: score, combo: combo
+        board: board, tray: tray, hold: hold, score: score, combo: combo, continuesLeft: continuesLeft
       }));
     } catch (e) {}
   }
@@ -888,6 +960,7 @@
       hold = s.hold || null;
       score = s.score || 0;
       combo = s.combo || 0;
+      continuesLeft = (s.continuesLeft !== undefined) ? s.continuesLeft : 5;
       return true;
     } catch (e) { return false; }
   }
@@ -1302,6 +1375,8 @@
     updateHUD(false);
     document.getElementById('finalScore').textContent = score;
     document.getElementById('finalBest').textContent = best;
+    setGameoverMessage();
+    updateContinuesDisplay();
     setTimeout(function () { overlay.classList.add('show'); }, 320);
   }
 
@@ -1315,6 +1390,7 @@
     animating = false;
     tray = [null, null, null];
     hold = null;
+    continuesLeft = 5;
     if (drag) {
       drag.ghost.remove();
       if (drag.idx === -1) holdSlot.classList.remove('picked');
@@ -1391,6 +1467,157 @@
     updateMusicGain();
   });
 
+  function setGameoverMessage() {
+    var msgEl = document.getElementById('gameoverMsg');
+    var deltaEl = document.getElementById('scoreDelta');
+    if (!msgEl || !deltaEl) return;
+
+    var prevBest = best;
+    var beat = score > prevBest && prevBest > 0;
+    var isFirst = prevBest === 0;
+    var close = !beat && prevBest > 0 && score >= prevBest * 0.85;
+    var msg = '';
+    var msgClass = '';
+
+    if (beat) {
+      msg = '\ud83c\udfc6 NEW HIGH SCORE! You\u2019re on fire!';
+      msgClass = 'best';
+      deltaEl.textContent = '+' + (score - prevBest) + ' ABOVE YOUR BEST';
+      deltaEl.className = 'score-delta beat';
+    } else if (close) {
+      var gap = prevBest - score;
+      msg = '\ud83d\udd25 So close! Just ' + gap + ' point' + (gap === 1 ? '' : 's') + ' from your best!';
+      msgClass = '';
+      deltaEl.textContent = gap + ' TO GO';
+      deltaEl.className = 'score-delta close';
+    } else if (continuesLeft > 0) {
+      msg = '\ud83d\udcaa Don\u2019t give up \u2014 you still have ' + continuesLeft + ' continue' + (continuesLeft === 1 ? '' : 's') + '!';
+      deltaEl.textContent = score > 0 ? '' : '';
+      deltaEl.className = 'score-delta';
+    } else if (score >= 500) {
+      msg = '\u2b50 You did amazing this time!';
+      deltaEl.textContent = '';
+      deltaEl.className = 'score-delta';
+    } else if (score >= 150) {
+      msg = '\ud83d\udc4f Nice work \u2014 keep going!';
+      deltaEl.textContent = '';
+      deltaEl.className = 'score-delta';
+    } else if (isFirst || score < 50) {
+      msg = '\ud83c\udf31 Every master was once a beginner!';
+      deltaEl.textContent = '';
+      deltaEl.className = 'score-delta';
+    } else {
+      var fallbacks = [
+        'You\u2019ve got this!',
+        'So close \u2014 one more try?',
+        'Wow \u2014 what a run!',
+        'Keep going, you\u2019re improving!'
+      ];
+      msg = fallbacks[Math.floor(Math.random() * fallbacks.length)];
+      deltaEl.textContent = '';
+      deltaEl.className = 'score-delta';
+    }
+
+    msgEl.textContent = msg;
+    msgEl.className = 'gameover-msg' + (msgClass ? ' ' + msgClass : '');
+  }
+
+  function updateContinuesDisplay() {
+    var btn = document.getElementById('watchAdBtn');
+    var cnt = document.getElementById('continuesCount');
+    if (!btn || !cnt) return;
+    if (continuesLeft > 0) {
+      btn.style.display = '';
+      cnt.textContent = '\u00d7' + continuesLeft;
+    } else {
+      btn.style.display = 'none';
+    }
+  }
+
+  function showAdModal() {
+    if (adInProgress) return;
+    if (continuesLeft <= 0) return;
+    adInProgress = true;
+    initAudio();
+    var modal = document.getElementById('adModal');
+    var countEl = document.getElementById('adCountdown');
+    var skipBtn = document.getElementById('adSkipBtn');
+    var secs = 5;
+    countEl.textContent = secs;
+    skipBtn.textContent = 'SKIP IN ' + secs;
+    skipBtn.disabled = true;
+    modal.classList.add('show');
+    adTimer = setInterval(function () {
+      secs--;
+      countEl.textContent = Math.max(0, secs);
+      if (secs <= 0) {
+        skipBtn.disabled = false;
+        skipBtn.textContent = 'CLAIM LIFE';
+        if (adTimer) { clearInterval(adTimer); adTimer = null; }
+      } else {
+        skipBtn.textContent = 'SKIP IN ' + secs;
+      }
+    }, 1000);
+  }
+
+  function finishAd() {
+    if (!adInProgress) return;
+    adInProgress = false;
+    if (adTimer) { clearInterval(adTimer); adTimer = null; }
+    document.getElementById('adModal').classList.remove('show');
+    continuesLeft--;
+
+    var clearedIndices = [];
+    var rowsToClear = [];
+    for (var r = N - 1; r >= 0 && rowsToClear.length < 2; r--) {
+      var hasPieces = false;
+      for (var c = 0; c < N; c++) {
+        if (board[r][c] !== null) { hasPieces = true; break; }
+      }
+      if (hasPieces) rowsToClear.push(r);
+    }
+    rowsToClear.forEach(function (r) {
+      for (var c = 0; c < N; c++) {
+        if (board[r][c] !== null) {
+          clearedIndices.push(r * N + c);
+          board[r][c] = null;
+        }
+      }
+    });
+    clearedIndices.forEach(function (i) { cellEls[i].tile.classList.add('clearing'); });
+
+    setTimeout(function () {
+      clearedIndices.forEach(function (i) { cellEls[i].tile.classList.remove('clearing'); });
+      renderBoard();
+    }, 420);
+
+    gameOver = false;
+    overlay.classList.remove('show');
+    animating = false;
+    combo = 0;
+    comboBadge.classList.remove('show');
+
+    newTray();
+    renderTray();
+    renderHold();
+    saveState();
+    updateContinuesDisplay();
+    screenShake(false);
+    showCallout('LIFE!', 'epic');
+    sfx.excellent(2);
+    haptic([20, 40, 20]);
+    speak('Life');
+  }
+
+  document.getElementById('watchAdBtn').addEventListener('click', function () {
+    showAdModal();
+  });
+  document.getElementById('adSkipBtn').addEventListener('click', function () {
+    var btn = document.getElementById('adSkipBtn');
+    if (btn.disabled) return;
+    finishAd();
+  });
+
   document.getElementById('restartBtn').addEventListener('click', function () {
     initAudio();
     restart();
@@ -1419,6 +1646,7 @@
     renderTray();
     renderHold();
     updateHUD(false);
+    updateContinuesDisplay();
     checkGameOver();
     setTimeout(layout, 120);
     setTimeout(layout, 500);
