@@ -56,7 +56,7 @@
   .board-frame{
     padding:6px;border-radius:22px;
     background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,.025));
-    box-shadow:0 18px 40px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.16);
+    box-shadow:0 8px 20px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.16);
     border:1px solid rgba(255,255,255,.08);
     display:flex;
   }
@@ -66,7 +66,7 @@
     grid-template-rows:repeat(8,1fr);
     border-radius:16px;overflow:hidden;
     background:rgba(4,7,18,.6);
-    box-shadow:inset 0 0 30px rgba(0,0,0,.6);
+    box-shadow:inset 0 0 18px rgba(0,0,0,.35);
   }
   .cell{position:relative;}
   .cell::before{
@@ -75,12 +75,11 @@
   }
   .tile{position:absolute;inset:4%;border-radius:22%;}
   .tile.filled{
-    box-shadow:inset 0 2px 0 rgba(255,255,255,.5),
-               inset 0 -3px 0 rgba(0,0,0,.22),
-               0 3px 8px rgba(0,0,0,.35);
+    box-shadow:inset 0 2px 0 rgba(255,255,255,.4),
+               0 1px 2px rgba(0,0,0,.18);
   }
-  .tile.preview{opacity:.5;box-shadow:inset 0 0 0 2px rgba(255,255,255,.65);}
-  .tile.preview.bad{background:rgba(255,70,70,.4)!important;box-shadow:inset 0 0 0 2px rgba(255,90,90,.9);}
+  .tile.preview{opacity:.65;box-shadow:inset 0 0 0 2px rgba(255,255,255,.85);}
+  .tile.preview.bad{opacity:1;box-shadow:inset 0 0 0 2px rgba(255,90,90,.95);}
 
   @keyframes pop{0%{transform:scale(.55)}60%{transform:scale(1.09)}100%{transform:scale(1)}}
   .tile.pop{animation:pop .26s cubic-bezier(.3,1.6,.5,1);}
@@ -121,13 +120,13 @@
   .tk{position:absolute;}
   .tk-inner{
     position:absolute;inset:5%;border-radius:24%;
-    box-shadow:inset 0 2px 0 rgba(255,255,255,.45),inset 0 -2px 0 rgba(0,0,0,.18);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.4);
   }
 
   /* ---------- drag layer ---------- */
-  .drag-layer{position:fixed;inset:0;pointer-events:none;z-index:50;}
-  .ghost{position:absolute;top:0;left:0;will-change:transform;filter:drop-shadow(0 14px 20px rgba(0,0,0,.55));}
-  .ghost .tk-inner{box-shadow:inset 0 3px 0 rgba(255,255,255,.55),inset 0 -4px 0 rgba(0,0,0,.25);}
+  .drag-layer{position:fixed;inset:0;pointer-events:none;z-index:50;contain:layout paint;}
+  .ghost{position:absolute;top:0;left:0;contain:layout paint;pointer-events:none;}
+  .ghost .tk-inner{}
 
   .float-text{
     position:absolute;transform:translate(-50%,-50%);
@@ -144,7 +143,7 @@
   /* ---------- overlay ---------- */
   .overlay{
     position:fixed;inset:0;z-index:100;display:grid;place-items:center;
-    background:rgba(4,7,18,.78);backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px);
+    background:rgba(4,7,18,.92);
     opacity:0;pointer-events:none;transition:opacity .3s;
   }
   .overlay.show{opacity:1;pointer-events:auto;}
@@ -458,7 +457,7 @@
 
     const sRect = traySlots[0].getBoundingClientRect();
     const slotMin = Math.min(sRect.width, sRect.height) || 70;
-    miniCell = Math.max(6, Math.min(boardCell * 0.62, (slotMin - 12) / 5.2));
+    miniCell = Math.max(9, Math.min(boardCell * 0.62, (slotMin - 12) / 5.2));
 
     renderTray();
   }
@@ -479,6 +478,7 @@
       const rr = row + piece.cells[i][0];
       const cc = col + piece.cells[i][1];
       if (rr < 0 || rr >= N || cc < 0 || cc >= N) continue;
+      if (board[rr][cc] !== null) continue;
       const t = cellEls[rr * N + cc].tile;
       t.classList.add('preview');
       if (ok) {
@@ -702,6 +702,7 @@
       renderTray();
     }
     updateHUD(false);
+    saveState();
     checkGameOver();
   }
 
@@ -737,6 +738,7 @@
 
   function restart() {
     overlay.classList.remove('show');
+    clearState();
     board = Array.from({ length: N }, () => new Array(N).fill(null));
     score = 0;
     combo = 0;
@@ -784,15 +786,46 @@
   document.addEventListener('gesturestart', e => e.preventDefault());
   document.addEventListener('contextmenu', e => e.preventDefault());
 
+  function saveState() {
+    try {
+      localStorage.setItem('brickdrop.state', JSON.stringify({ board: board, tray: tray, score: score, combo: combo }));
+    } catch (e) {}
+  }
+
+  function loadState() {
+    try {
+      var raw = localStorage.getItem('brickdrop.state');
+      if (raw) {
+        var s = JSON.parse(raw);
+        if (s && Array.isArray(s.board) && s.board.length === N
+            && Array.isArray(s.tray) && s.tray.length === 3) {
+          board = s.board;
+          tray = s.tray;
+          score = s.score || 0;
+          combo = s.combo || 0;
+          return true;
+        }
+      }
+      return false;
+    } catch (e) { return false; }
+  }
+
+  function clearState() {
+    try { localStorage.removeItem('brickdrop.state'); } catch (e) {}
+  }
+
   function boot() {
     muteBtn.textContent = muted ? '🔇' : '🔊';
     board = Array.from({ length: N }, () => new Array(N).fill(null));
     buildBoard();
-    renderBoard();
     layout();
-    newTray();
+    if (loadState() === false) {
+      newTray();
+    }
+    renderBoard();
     renderTray();
     updateHUD(false);
+    checkGameOver();
 
     setTimeout(layout, 120);
     setTimeout(layout, 500);
