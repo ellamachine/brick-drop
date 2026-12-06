@@ -448,6 +448,17 @@
     width:18px;height:18px;border-radius:50%;border:0;
     background:linear-gradient(180deg,#9fe0ff,#4fb8f0);cursor:pointer;
   }
+  .level-pill-2{
+    position:absolute;top:6px;left:6px;
+    padding:3px 10px;border-radius:999px;
+    background:rgba(255,216,74,.22);color:#ffd84a;
+    font-size:10px;font-weight:900;letter-spacing:.1em;
+    z-index:26;pointer-events:none;
+    box-shadow:0 2px 8px rgba(0,0,0,.4);
+    font-variant-numeric:tabular-nums;
+    display:none;
+  }
+  .level-pill-2.show{display:inline-block;}
 </style>
 </head>
 <body>
@@ -472,6 +483,7 @@
   </header>
 
   <div class="board-wrap" id="boardWrap">
+    <div class="level-pill-2" id="levelPill2">LV 1</div>
     <div class="zen-timer" id="zenTimer">10:00</div>
     <div class="board-frame" id="boardFrame">
       <div class="board" id="board"></div>
@@ -1459,7 +1471,7 @@
       lines.rows.forEach(function (r) { for (var c = 0; c < N; c++) indices.add(r * N + c); });
       lines.cols.forEach(function (c) { for (var r = 0; r < N; r++) indices.add(r * N + c); });
       var idxArr = Array.from(indices);
-      if (gameMode === 'classic') linesThisLevel += cleared;
+      if (gameMode === 'classic') { linesThisLevel += cleared; updateLevelPill2(); }
       flashCells(idxArr);
 
       // Golden bonus
@@ -1627,6 +1639,18 @@
     return 1.0;
   }
 
+  function updateLevelPill2() {
+    var el = document.getElementById('levelPill2');
+    if (!el) return;
+    if (gameMode !== 'classic') {
+      el.classList.remove('show');
+      return;
+    }
+    el.classList.add('show');
+    var req = linesRequiredForLevel(level);
+    el.textContent = 'LV ' + level + ' \u00b7 ' + linesThisLevel + '/' + req;
+  }
+
   function checkLevelUp() {
     if (gameMode !== 'classic') return;
     if (linesThisLevel < linesRequiredForLevel(level)) return;
@@ -1637,6 +1661,7 @@
     animating = true;
     level++;
     linesThisLevel = 0;
+    updateLevelPill2();
     sfx.excellent(3);
     haptic([30, 50, 30, 50, 100]);
     showCallout('LEVEL ' + level + '!', 'epic');
@@ -1869,6 +1894,7 @@
     renderHold();
     updateHUD(false);
     updateZenTimerDisplay();
+    updateLevelPill2();
     if (gameMode === 'zen') startZenTimer();
 
     // 9. Close modal + banner
@@ -2123,6 +2149,7 @@
     if (gameMode === 'zen') startZenTimer();
     setTimeout(layout, 120);
     setTimeout(layout, 500);
+    setTimeout(updateLevelPill2, 100);
   }
 
   boot();
