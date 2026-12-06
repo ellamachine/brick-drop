@@ -957,19 +957,51 @@
     }
   };
 
+  var _voiceUnlocked = false;
+  var _voicesCached = null;
+  function loadVoices() {
+    try {
+      var v = window.speechSynthesis.getVoices();
+      if (v && v.length > 0) _voicesCached = v;
+    } catch (e) {}
+  }
+  if ('speechSynthesis' in window) {
+    loadVoices();
+    if (window.speechSynthesis.onvoiceschanged !== undefined) {
+      window.speechSynthesis.onvoiceschanged = loadVoices;
+    }
+  }
+  function warmUpVoice() {
+    if (_voiceUnlocked) return;
+    try {
+      var u = new SpeechSynthesisUtterance('');
+      u.volume = 0;
+      u.rate = 1;
+      window.speechSynthesis.speak(u);
+      _voiceUnlocked = true;
+    } catch (e) {}
+  }
+  document.addEventListener('touchstart', warmUpVoice, { passive: true });
+  document.addEventListener('touchend', warmUpVoice, { passive: true });
+  document.addEventListener('click', warmUpVoice);
+  document.addEventListener('pointerdown', warmUpVoice, { passive: true });
+
   function speak(text) {
     if (!settings.speechOn || masterMuted) return;
     if (!('speechSynthesis' in window)) return;
     try {
       window.speechSynthesis.cancel();
       var u = new SpeechSynthesisUtterance(text);
-      u.volume = Math.min(1, settings.sfxVol + 0.15);
-      u.rate = 1.1;
+      u.volume = Math.min(1, settings.sfxVol + 0.2);
+      u.rate = 1.05;
       u.pitch = 1.05;
-      var voices = window.speechSynthesis.getVoices();
-      if (voices.length > 0) {
+      var voices = _voicesCached || window.speechSynthesis.getVoices();
+      if (voices && voices.length > 0) {
         for (var i = 0; i < voices.length; i++) {
-          if (voices[i].lang && voices[i].lang.indexOf('en') === 0) { u.voice = voices[i]; break; }
+          if (voices[i].lang && voices[i].lang.indexOf('en') === 0) {
+            u.voice = voices[i];
+            break;
+          }
         }
       }
       window.speechSynthesis.speak(u);
