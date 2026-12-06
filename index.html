@@ -473,6 +473,8 @@
     from{transform:translateX(-50%) scale(1);}
     to{transform:translateX(-50%) scale(1.08);}
   }
+  .mode-option.locked{opacity:0.55;}
+  .mode-option.locked .mode-name{color:#7ef0a0;}
 </style>
 </head>
 <body>
@@ -566,6 +568,13 @@
       <div class="mode-info">
         <div class="mode-name">TIMED</div>
         <div class="mode-desc">60 seconds. Score as much as possible.</div>
+      </div>
+    </div>
+    <div class="mode-option" data-mode="daily">
+      <div class="mode-icon">&#128197;</div>
+      <div class="mode-info">
+        <div class="mode-name">DAILY</div>
+        <div class="mode-desc" id="dailyDesc">One attempt per day. Same puzzle for everyone.</div>
       </div>
     </div>
     <button class="btn" id="closeModesBtn">CANCEL</button>
@@ -713,6 +722,12 @@
   var zenTimerId = null;
   var ZEN_AD_INTERVAL = 600;
   var adPurpose = 'continue';
+  var dailyRngState = 0;
+  var dailyRngLocked = false;
+  var dailyAttemptsRemaining = 1;
+  var dailyLockedDate = '';
+  var dailyTodayBest = 0;
+  var dailyHistory = [];
   var TIMED_TOTAL = 60;
   var timedSeconds = TIMED_TOTAL;
   var timedTimerId = null;
@@ -1040,9 +1055,104 @@
     }
   }
 
+  function todayStr() {
+    var d = new Date();
+    var m = d.getMonth() + 1;
+    var day = d.getDate();
+    return d.getFullYear() + '-' + (m < 10 ? '0' + m : m) + '-' + (day < 10 ? '0' + day : day);
+  }
+  function todaySeed() {
+    var d = new Date();
+    return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+  }
+  function dailyRngNext() {
+    dailyRngState = (dailyRngState * 48271) % 2147483647;
+    if (dailyRngState === 0) dailyRngState = 1;
+    return dailyRngState / 2147483647;
+  }
+  function rng() {
+    return dailyRngLocked ? dailyRngNext() : Math.random();
+  }
+  function loadDailyState() {
+    try {
+      var raw = localStorage.getItem('brickdrop.daily');
+      if (!raw) return;
+      var s = JSON.parse(raw);
+      dailyAttemptsRemaining = (s.attempts !== undefined) ? s.attempts : 1;
+      dailyLockedDate = s.date || '';
+      dailyTodayBest = s.todayBest || 0;
+      dailyHistory = s.history || [];
+    } catch (e) {}
+  }
+  function saveDailyState() {
+    try {
+      localStorage.setItem('brickdrop.daily', JSON.stringify({
+        attempts: dailyAttemptsRemaining,
+        date: dailyLockedDate,
+        todayBest: dailyTodayBest,
+        history: dailyHistory
+      }));
+    } catch (e) {}
+  }
+  function checkDailyReset() {
+    var today = todayStr();
+    if (dailyLockedDate !== today) {
+      dailyAttemptsRemaining = 1;
+      dailyLockedDate = today;
+      dailyTodayBest = 0;
+      try { localStorage.removeItem('brickdrop.state.daily'); } catch (e) {}
+      saveDailyState();
+    }
+  }
+  function getWeeklyBest() {
+    var b = 0;
+    for (var i = 0; i < dailyHistory.length; i++) {
+      if (dailyHistory[i].score > b) b = dailyHistory[i].score;
+    }
+    return b;
+  }
+  function endDailyRun() {
+    if (dailyAttemptsRemaining > 0) dailyAttemptsRemaining--;
+    if (score > dailyTodayBest) dailyTodayBest = score;
+    var today = todayStr();
+    var found = false;
+    for (var i = 0; i < dailyHistory.length; i++) {
+      if (dailyHistory[i].date === today) {
+        if (score > dailyHistory[i].score) dailyHistory[i].score = score;
+        found = true;
+        break;
+      }
+    }
+    if (!found) dailyHistory.push({ date: today, score: dailyTodayBest });
+    var cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - 7);
+    var cutoffStr = cutoff.toISOString().slice(0, 10);
+    var filtered = [];
+    for (var j = 0; j < dailyHistory.length; j++) {
+      if (dailyHistory[j].date >= cutoffStr) filtered.push(dailyHistory[j]);
+    }
+    dailyHistory = filtered;
+    saveDailyState();
+    dailyRngLocked = false;
+  }
+  function updateDailyCard() {
+    var desc = document.getElementById('dailyDesc');
+    var card = document.querySelector('.mode-option[data-mode="daily"]');
+    if (!desc || !card) return;
+    checkDailyReset();
+    var wb = getWeeklyBest();
+    var bestStr = wb > 0 ? ' \u00b7 weekly best: ' + wb : '';
+    if (dailyAttemptsRemaining > 0) {
+      card.classList.remove('locked');
+      desc.textContent = 'One attempt per day. Same puzzle for everyone' + bestStr;
+    } else {
+      card.classList.add('locked');
+      desc.textContent = 'Played today \u2713 \u00b7 tap for ad unlock' + bestStr;
+    }
+  }
   function pickShape() {
     var factor, maxCells;
-    if (gameMode === 'classic') {
+    if (gameMode === 'classic' || gameMode === 'daily') {
       factor = levelDifficultyFactor(level);
       maxCells = maxCellsForLevel(level);
     } else {
@@ -1062,7 +1172,7 @@
       total += effective;
     }
     if (candidates.length === 0) return SHAPES[0];
-    var r = Math.random() * total;
+    var r = rng() * total;
     for (var j = 0; j < candidates.length; j++) {
       r -= candidates[j].w;
       if (r <= 0) return candidates[j].sh;
@@ -1073,10 +1183,10 @@
   function randPiece() {
     var sh = pickShape();
     var mat;
-    if (Math.random() < 0.12) {
+    if (rng() < 0.12) {
       mat = 'golden';
     } else {
-      mat = MATERIALS[Math.floor(Math.random() * MATERIALS.length)];
+      mat = MATERIALS[Math.floor(rng() * MATERIALS.length)];
     }
     return { cells: sh.cells, w: sh.w, h: sh.h, material: mat };
   }
@@ -1212,7 +1322,8 @@
     try {
       localStorage.setItem('brickdrop.state.' + gameMode, JSON.stringify({
         board: board, tray: tray, hold: hold, score: score, combo: combo,
-        continuesLeft: continuesLeft, level: level, linesThisLevel: linesThisLevel
+        continuesLeft: continuesLeft, level: level, linesThisLevel: linesThisLevel,
+        dailyRngState: (gameMode === 'daily' ? dailyRngState : undefined)
       }));
     } catch (e) {}
   }
@@ -1231,6 +1342,9 @@
       continuesLeft = (s.continuesLeft !== undefined) ? s.continuesLeft : 5;
       level = (s.level !== undefined) ? s.level : 1;
       linesThisLevel = (s.linesThisLevel !== undefined) ? s.linesThisLevel : 0;
+      if (gameMode === 'daily' && s.dailyRngState !== undefined) {
+        dailyRngState = s.dailyRngState;
+      }
       return true;
     } catch (e) { return false; }
   }
@@ -1554,7 +1668,7 @@
       lines.rows.forEach(function (r) { for (var c = 0; c < N; c++) indices.add(r * N + c); });
       lines.cols.forEach(function (c) { for (var r = 0; r < N; r++) indices.add(r * N + c); });
       var idxArr = Array.from(indices);
-      if (gameMode === 'classic') { linesThisLevel += cleared; updateLevelPill2(); }
+      if (gameMode === 'classic' || gameMode === 'daily') { linesThisLevel += cleared; updateLevelPill2(); }
       flashCells(idxArr);
 
       // Golden bonus
@@ -1612,7 +1726,7 @@
       animateClear(lines, idxArr, function () {
         animating = false;
         finishTurn();
-        if (gameMode === 'classic') checkLevelUp();
+        if (gameMode === 'classic' || gameMode === 'daily') checkLevelUp();
       });
     } else {
       combo = 0;
@@ -1725,7 +1839,7 @@
   function updateLevelPill2() {
     var el = document.getElementById('levelPill2');
     if (!el) return;
-    if (gameMode !== 'classic') {
+    if (gameMode !== 'classic' && gameMode !== 'daily') {
       el.classList.remove('show');
       return;
     }
@@ -1735,7 +1849,7 @@
   }
 
   function checkLevelUp() {
-    if (gameMode !== 'classic') return;
+    if (gameMode !== 'classic' && gameMode !== 'daily') return;
     if (linesThisLevel < linesRequiredForLevel(level)) return;
     triggerLevelUp();
   }
@@ -1887,6 +2001,19 @@
   }
 
   function restart() {
+    if (gameMode === 'daily') {
+      endDailyRun();
+      if (dailyAttemptsRemaining <= 0) {
+        overlay.classList.remove('show');
+        updateDailyCard();
+        modesOverlay.classList.add('show');
+        return;
+      }
+      level = 1;
+      linesThisLevel = 0;
+      dailyRngState = todaySeed();
+      dailyRngLocked = true;
+    }
     overlay.classList.remove('show');
     clearState();
     board = Array.from({ length: N }, function () { return new Array(N).fill(null); });
@@ -2032,6 +2159,13 @@
   }
 
   function selectMode(mode) {
+    if (mode === 'daily') {
+      checkDailyReset();
+      if (dailyAttemptsRemaining <= 0) {
+        showAdModal('daily-unlock');
+        return;
+      }
+    }
     if (mode === gameMode) {
       modesOverlay.classList.remove('show');
       return;
@@ -2042,6 +2176,7 @@
 
     // 2. Switch mode
     gameMode = mode;
+    dailyRngLocked = (mode === 'daily');
     localStorage.setItem('brickdrop.mode', gameMode);
 
     // 3. Load new mode's best score
@@ -2073,7 +2208,14 @@
     continuesLeft = 5;
 
     // 7. Load the NEW mode's saved state (Option A — save/restore)
-    if (loadState() === false) newTray();
+    if (loadState() === false) {
+      if (gameMode === 'daily') {
+        dailyRngState = todaySeed();
+        level = 1;
+        linesThisLevel = 0;
+      }
+      newTray();
+    }
 
     // 8. Render
     renderBoard();
@@ -2102,6 +2244,7 @@
 
   modesBtn.addEventListener('click', function () {
     updateModeSelection();
+    updateDailyCard();
     modesOverlay.classList.add('show');
   });
   closeModesBtn.addEventListener('click', function () {
@@ -2214,9 +2357,13 @@
     var skipBtn = document.getElementById('adSkipBtn');
     var adLabel = modal.querySelector('.ad-label');
     var adTitle = modal.querySelector('.ad-title');
-    if (adLabel) adLabel.textContent = adPurpose === 'zen' ? 'SPONSORED BREAK' : 'SIMULATED AD';
+    if (adLabel) {
+      if (adPurpose === 'zen') adLabel.textContent = 'SPONSORED BREAK';
+      else if (adPurpose === 'daily-unlock') adLabel.textContent = 'EXTRA ATTEMPT';
+      else adLabel.textContent = 'SIMULATED AD';
+    }
     if (adTitle) adTitle.textContent = adPurpose === 'zen' ? 'Zen break \u2014 back in a moment' : 'Your ad could be here';
-    var claimText = adPurpose === 'zen' ? 'RESUME' : 'CLAIM LIFE';
+    var claimText = adPurpose === 'zen' ? 'RESUME' : (adPurpose === 'daily-unlock' ? 'PLAY' : 'CLAIM LIFE');
     var secs = 5;
     countEl.textContent = secs;
     skipBtn.textContent = 'SKIP IN ' + secs;
@@ -2245,6 +2392,49 @@
       zenSeconds = 0;
       updateZenTimerDisplay();
       adPurpose = 'continue';
+      return;
+    }
+
+    if (adPurpose === 'daily-unlock') {
+      dailyAttemptsRemaining++;
+      saveDailyState();
+      updateDailyCard();
+      adPurpose = 'continue';
+      try { localStorage.removeItem('brickdrop.state.daily'); } catch (e) {}
+      gameMode = 'daily';
+      localStorage.setItem('brickdrop.mode', 'daily');
+      dailyRngLocked = true;
+      dailyRngState = todaySeed();
+      best = getBestFor();
+      level = 1;
+      linesThisLevel = 0;
+      board = Array.from({ length: N }, function () { return new Array(N).fill(null); });
+      tray = [null, null, null];
+      hold = null;
+      score = 0;
+      combo = 0;
+      gameOver = false;
+      animating = false;
+      continuesLeft = 5;
+      overlay.classList.remove('show');
+      comboBadge.classList.remove('show');
+      clearPreview();
+      if (drag) {
+        drag.ghost.remove();
+        if (drag.idx === -1) holdSlot.classList.remove('picked');
+        else traySlots[drag.idx].classList.remove('picked');
+        drag = null;
+      }
+      newTray();
+      renderBoard();
+      renderTray();
+      renderHold();
+      updateHUD(false);
+      updateLevelPill2();
+      applyLevelTheme(level);
+      saveState();
+      modesOverlay.classList.remove('show');
+      layout();
       return;
     }
 
@@ -2330,10 +2520,23 @@
     muteBtn.innerHTML = masterMuted ? '&#128263;' : '&#128266;';
     console.log('[mode] loaded on boot:', gameMode);
     updateModeBadge();
+    loadDailyState();
+    checkDailyReset();
+    if (gameMode === 'daily' && dailyAttemptsRemaining <= 0) {
+      gameMode = 'classic';
+      localStorage.setItem('brickdrop.mode', 'classic');
+    }
+    if (gameMode === 'daily') dailyRngLocked = true;
+    updateDailyCard();
     board = Array.from({ length: N }, function () { return new Array(N).fill(null); });
     buildBoard();
     layout();
-    if (loadState() === false) newTray();
+    if (loadState() === false) {
+      if (gameMode === 'daily') {
+        dailyRngState = todaySeed();
+      }
+      newTray();
+    }
     renderBoard();
     renderTray();
     renderHold();
