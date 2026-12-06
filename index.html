@@ -6,6 +6,21 @@
 <meta name="theme-color" content="#0a0e1e">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
+<meta name="description" content="Drop bricks, clear lines, beat your best score. Free puzzle game for mobile and desktop.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Brick Drop">
+<meta property="og:title" content="Brick Drop — Puzzle Game">
+<meta property="og:description" content="Drop bricks, clear lines, beat your best score. Free to play!">
+<meta property="og:url" content="https://ellamachine.github.io/brick-drop/">
+<meta property="og:image" content="https://ellamachine.github.io/brick-drop/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Brick Drop gameplay preview">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Brick Drop — Puzzle Game">
+<meta name="twitter:description" content="Drop bricks, clear lines, beat your best score. Free to play!">
+<meta name="twitter:image" content="https://ellamachine.github.io/brick-drop/preview.png">
+<meta name="theme-color" content="#0a0e1e">
 <title>Brick Drop</title>
 <style>
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
@@ -475,6 +490,22 @@
   }
   .mode-option.locked{opacity:0.55;}
   .mode-option.locked .mode-name{color:#7ef0a0;}
+  .btn-share{
+    margin-top:10px;
+    background:linear-gradient(180deg,#7dd3fc,#0284c7);
+    box-shadow:0 10px 24px rgba(2,132,199,.4),inset 0 2px 0 rgba(255,255,255,.6);
+    color:#fff;
+  }
+  .share-toast{
+    position:fixed;bottom:30%;left:50%;
+    transform:translateX(-50%) translateY(20px);
+    background:rgba(0,0,0,.92);color:#fff;
+    padding:12px 24px;border-radius:12px;
+    font-size:13px;font-weight:800;letter-spacing:.05em;
+    opacity:0;transition:all .3s;z-index:200;pointer-events:none;
+    box-shadow:0 8px 24px rgba(0,0,0,.5);
+  }
+  .share-toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
 </style>
 </head>
 <body>
@@ -534,6 +565,7 @@
     <div class="gameover-msg" id="gameoverMsg"></div>
     <button class="btn btn-ad" id="watchAdBtn">&#9654; WATCH AD FOR A LIFE <span class="continues-count" id="continuesCount">&times;5</span></button>
     <button class="btn btn-danger" id="restartBtn">END GAME</button>
+    <button class="btn btn-share" id="shareBtn">&#128228; SHARE SCORE</button>
   </div>
 </div>
 
@@ -2496,6 +2528,72 @@
     if (btn.disabled) return;
     finishAd();
   });
+
+  function getShareText() {
+    var modeLabel;
+    if (gameMode === 'classic') modeLabel = 'Level ' + level;
+    else if (gameMode === 'zen') modeLabel = 'Zen mode';
+    else if (gameMode === 'timed') modeLabel = '60-second sprint';
+    else if (gameMode === 'daily') modeLabel = "today's Daily Challenge";
+    else modeLabel = gameMode;
+    return 'I scored ' + score + ' in ' + modeLabel + ' of Brick Drop! Can you beat that?';
+  }
+
+  function showShareToast(msg) {
+    var t = document.getElementById('shareToast');
+    if (!t) {
+      t = document.createElement('div');
+      t.id = 'shareToast';
+      t.className = 'share-toast';
+      document.body.appendChild(t);
+    }
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(function () { t.classList.remove('show'); }, 2200);
+  }
+
+  function shareScore() {
+    if (sfx && sfx.place) sfx.place();
+    haptic(15);
+    var text = getShareText();
+    var url = 'https://ellamachine.github.io/brick-drop/';
+    if (navigator.share) {
+      navigator.share({
+        title: 'Brick Drop',
+        text: text,
+        url: url
+      }).catch(function () {});
+      return;
+    }
+    var fullText = text + ' ' + url;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(fullText).then(function () {
+        showShareToast('Copied to clipboard!');
+      }).catch(function () {
+        fallbackCopy(fullText);
+      });
+    } else {
+      fallbackCopy(fullText);
+    }
+  }
+
+  function fallbackCopy(text) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showShareToast('Copied to clipboard!');
+    } catch (e) {
+      showShareToast('Sharing not available');
+    }
+  }
+
+  document.getElementById('shareBtn').addEventListener('click', shareScore);
 
   document.getElementById('restartBtn').addEventListener('click', function () {
     initAudio();
