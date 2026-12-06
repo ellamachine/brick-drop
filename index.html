@@ -844,10 +844,20 @@
   }
 
   function pickShape() {
-    var r = Math.random() * TOTAL_WEIGHT;
+    var scoreFactor = Math.min(1, score / 2000);
+    var weights = [];
+    var total = 0;
     for (var i = 0; i < SHAPES.length; i++) {
-      r -= SHAPES[i].weight;
-      if (r <= 0) return SHAPES[i];
+      var sh = SHAPES[i];
+      var sizeValue = (sh.cells.length - 1) / 8;
+      var effective = sh.weight * (1 + scoreFactor * (sizeValue * 1.2 - 0.2));
+      weights.push(effective);
+      total += effective;
+    }
+    var r = Math.random() * total;
+    for (var j = 0; j < weights.length; j++) {
+      r -= weights[j];
+      if (r <= 0) return SHAPES[j];
     }
     return SHAPES[0];
   }
@@ -1472,7 +1482,7 @@
     sfxToggle.checked = settings.sfxOn;
     musicToggle.checked = settings.musicOn;
     speechToggle.checked = settings.speechOn;
-    var hapticsOK = (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') || ('switch' in document.createElement('input'));
+    var hapticsOK = (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function');
     hapticsToggle.checked = hapticsOK ? settings.hapticsOn : false;
     sfxVol.value = Math.round(settings.sfxVol * 100);
     musicVol.value = Math.round(settings.musicVol * 100);
@@ -1489,7 +1499,7 @@
   });
 
   // Detect haptic capability and gray out toggle if unsupported
-  var hapticsSupported = (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') || ('switch' in document.createElement('input'));
+  var hapticsSupported = (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function');
   if (!hapticsSupported) {
     var hRow = document.getElementById('hapticsRow');
     var hLabel = document.getElementById('hapticsLabel');
