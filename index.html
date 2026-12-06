@@ -378,6 +378,29 @@
   .switch.disabled .switch-slider{cursor:not-allowed;background:rgba(255,255,255,.08);}
   .switch.disabled input:checked + .switch-slider{background:rgba(255,255,255,.08);}
   .switch.disabled input:checked + .switch-slider::after{transform:translateX(0);}
+  .mode-option{
+    display:flex;align-items:center;gap:12px;padding:14px 12px;
+    border-radius:14px;margin-bottom:10px;cursor:pointer;
+    background:rgba(255,255,255,.04);
+    border:2px solid transparent;
+    transition:background .15s,border-color .15s;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .mode-option:active{background:rgba(255,255,255,.1);}
+  .mode-option.active{
+    background:rgba(159,224,255,.15);
+    border-color:rgba(159,224,255,.7);
+  }
+  .mode-icon{font-size:26px;width:40px;text-align:center;flex:0 0 40px;}
+  .mode-info{flex:1;text-align:left;}
+  .mode-name{font-size:14px;font-weight:900;letter-spacing:.08em;color:#fff;}
+  .mode-desc{font-size:11px;color:#8b94c9;margin-top:2px;}
+  .mode-badge{
+    display:inline-block;margin-left:6px;padding:2px 6px;border-radius:6px;
+    background:rgba(159,224,255,.18);color:#9fe0ff;
+    font-size:8px;font-weight:900;letter-spacing:.14em;
+    vertical-align:middle;
+  }
   .settings-title{
     text-align:center;font-size:18px;font-weight:900;letter-spacing:.1em;margin-bottom:14px;
     background:linear-gradient(180deg,#fff,#8fa8ff);
@@ -428,10 +451,11 @@
 <div class="app">
   <header>
     <div class="score-box">
-      <span class="lbl">SCORE</span>
+      <span class="lbl">SCORE<span class="mode-badge" id="modeBadge">CLASSIC</span></span>
       <span class="score-main" id="score">0</span>
     </div>
     <div class="icon-group">
+      <button class="icon-btn" id="modesBtn" aria-label="Game modes">&#127918;</button>
       <button class="icon-btn" id="muteBtn" aria-label="Mute all">&#128266;</button>
       <button class="icon-btn" id="settingsBtn" aria-label="Settings">&#9881;</button>
     </div>
@@ -483,6 +507,34 @@
     <div class="ad-title">Your ad could be here</div>
     <div class="ad-countdown" id="adCountdown">5</div>
     <button class="ad-skip-btn" id="adSkipBtn" disabled>SKIP IN 5</button>
+  </div>
+</div>
+
+<div class="overlay settings-overlay" id="modesOverlay">
+  <div class="settings-card">
+    <div class="settings-title">GAME MODE</div>
+    <div class="mode-option" data-mode="classic">
+      <div class="mode-icon">&#127919;</div>
+      <div class="mode-info">
+        <div class="mode-name">CLASSIC</div>
+        <div class="mode-desc">Play until you run out of space</div>
+      </div>
+    </div>
+    <div class="mode-option" data-mode="zen">
+      <div class="mode-icon">&#129496;</div>
+      <div class="mode-info">
+        <div class="mode-name">ZEN</div>
+        <div class="mode-desc">Auto-clears when stuck. Never ends.</div>
+      </div>
+    </div>
+    <div class="mode-option" data-mode="timed">
+      <div class="mode-icon">&#9201;</div>
+      <div class="mode-info">
+        <div class="mode-name">TIMED</div>
+        <div class="mode-desc">60 seconds. Score as much as possible.</div>
+      </div>
+    </div>
+    <button class="btn" id="closeModesBtn">CANCEL</button>
   </div>
 </div>
 
@@ -610,6 +662,9 @@
   var displayScore = 0;
   var scoreAnimId = 0;
   var masterMuted = localStorage.getItem('brickdrop.muted') === '1';
+  var gameMode = localStorage.getItem('brickdrop.mode') || 'classic';
+  var timeLeft = 0;
+  var timedInterval = null;
   var continuesLeft = 5;
   var adInProgress = false;
   var adTimer = null;
@@ -1582,6 +1637,64 @@
     settings.musicVol = parseInt(musicVol.value, 10) / 100; saveSettings(); updateMusicGain();
   });
 
+  var modesBtn = document.getElementById('modesBtn');
+  var modesOverlay = document.getElementById('modesOverlay');
+  var closeModesBtn = document.getElementById('closeModesBtn');
+  var modeOptions = document.querySelectorAll('.mode-option');
+
+  function updateModeBadge() {
+    var badge = document.getElementById('modeBadge');
+    if (badge) badge.textContent = gameMode.toUpperCase();
+  }
+
+  function updateModeSelection() {
+    modeOptions.forEach(function (el) {
+      if (el.getAttribute('data-mode') === gameMode) {
+        el.classList.add('active');
+      } else {
+        el.classList.remove('active');
+      }
+    });
+    updateModeBadge();
+  }
+
+  function selectMode(mode) {
+    if (mode === gameMode) {
+      modesOverlay.classList.remove('show');
+      return;
+    }
+    gameMode = mode;
+    localStorage.setItem('brickdrop.mode', gameMode);
+    console.log('[mode] saved:', gameMode, '| verified:', localStorage.getItem('brickdrop.mode'));
+    updateModeSelection();
+    modesOverlay.classList.remove('show');
+    restart();
+    showModeBanner();
+  }
+
+  function showModeBanner() {
+    var names = { classic: 'CLASSIC MODE', zen: 'ZEN MODE', timed: 'TIMED MODE' };
+    var msg = names[gameMode] || 'CLASSIC MODE';
+    var kind = gameMode === 'zen' ? 'combo' : (gameMode === 'timed' ? 'epic' : '');
+    showCallout(msg, kind);
+  }
+
+  modesBtn.addEventListener('click', function () {
+    updateModeSelection();
+    modesOverlay.classList.add('show');
+  });
+  closeModesBtn.addEventListener('click', function () {
+    modesOverlay.classList.remove('show');
+  });
+  modesOverlay.addEventListener('click', function (e) {
+    if (e.target === modesOverlay) modesOverlay.classList.remove('show');
+  });
+  modeOptions.forEach(function (el) {
+    el.addEventListener('click', function () {
+      selectMode(el.getAttribute('data-mode'));
+    });
+  });
+
   settingsBtn.addEventListener('click', function () {
     initAudio();
     syncSettingsUI();
@@ -1774,6 +1887,8 @@
 
   function boot() {
     muteBtn.innerHTML = masterMuted ? '&#128263;' : '&#128266;';
+    console.log('[mode] loaded on boot:', gameMode);
+    updateModeBadge();
     board = Array.from({ length: N }, function () { return new Array(N).fill(null); });
     buildBoard();
     layout();
