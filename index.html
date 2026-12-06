@@ -454,6 +454,7 @@
     display:none;
   }
   .level-pill-2.show{display:inline-block;}
+  body { transition: background-image 0.7s ease; }
 </style>
 </head>
 <body>
@@ -1685,10 +1686,41 @@
     triggerLevelUp();
   }
 
+  var LEVEL_THEMES = [
+    'radial-gradient(120% 80% at 50% 0%, #1b2350 0%, #0a0e1e 55%, #06080f 100%)',
+    'radial-gradient(120% 80% at 50% 0%, #0d3d44 0%, #062028 55%, #020f14 100%)',
+    'radial-gradient(120% 80% at 50% 0%, #163d1e 0%, #0a1e10 55%, #030d06 100%)',
+    'radial-gradient(120% 80% at 50% 0%, #4a1e0a 0%, #25100a 55%, #100506 100%)',
+    'radial-gradient(120% 80% at 50% 0%, #4a1a2d 0%, #25101a 55%, #10050a 100%)',
+    'radial-gradient(120% 80% at 50% 0%, #2d1a4a 0%, #150a25 55%, #08050f 100%)',
+    'radial-gradient(120% 80% at 50% 0%, #1a1a4a 0%, #0a0a25 55%, #05050f 100%)',
+    'radial-gradient(120% 80% at 50% 0%, #4a0a0a 0%, #250505 55%, #100202 100%)',
+    'radial-gradient(120% 80% at 50% 0%, #0a3d2d 0%, #051e15 55%, #020f08 100%)',
+    'radial-gradient(120% 80% at 50% 0%, #2a0a4a 0%, #150525 55%, #08020f 100%)',
+    'radial-gradient(120% 80% at 50% 0%, #4a3a0a 0%, #251c05 55%, #100d02 100%)',
+    'radial-gradient(120% 80% at 50% 0%, #0a0a0a 0%, #050505 55%, #020202 100%)'
+  ];
+  var ZEN_THEME = 'radial-gradient(120% 80% at 50% 0%, #0a3d3d 0%, #051e1e 55%, #020f0f 100%)';
+  var TIMED_THEME = 'radial-gradient(120% 80% at 50% 0%, #4a1e0a 0%, #250a05 55%, #100502 100%)';
+
+  function applyLevelTheme() {
+    var bg;
+    if (gameMode === 'zen') {
+      bg = ZEN_THEME;
+    } else if (gameMode === 'timed') {
+      bg = TIMED_THEME;
+    } else {
+      var idx = Math.max(0, Math.min(level - 1, LEVEL_THEMES.length - 1));
+      bg = LEVEL_THEMES[idx];
+    }
+    document.body.style.backgroundImage = bg;
+  }
+
   function triggerLevelUp() {
     animating = true;
     level++;
     linesThisLevel = 0;
+    applyLevelTheme();
     updateLevelPill2();
     sfx.excellent(3);
     haptic([30, 50, 30, 50, 100]);
@@ -1923,6 +1955,7 @@
     updateHUD(false);
     updateZenTimerDisplay();
     updateLevelPill2();
+    applyLevelTheme();
     if (gameMode === 'zen') startZenTimer();
 
     // 9. Close modal + banner
@@ -2175,6 +2208,7 @@
     checkGameOver();
     updateZenTimerDisplay();
     if (gameMode === 'zen') startZenTimer();
+    applyLevelTheme();
     setTimeout(layout, 120);
     setTimeout(layout, 500);
     setTimeout(updateLevelPill2, 100);
