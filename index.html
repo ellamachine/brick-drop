@@ -506,6 +506,68 @@
     box-shadow:0 8px 24px rgba(0,0,0,.5);
   }
   .share-toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+  .levels-overlay{z-index:115;}
+  .levels-card{
+    width:min(92vw,500px);max-height:90vh;padding:20px;
+    background:linear-gradient(180deg,#1d2654,#101533);
+    border:1px solid rgba(255,255,255,.13);border-radius:24px;
+    display:flex;flex-direction:column;gap:14px;
+    box-shadow:0 30px 70px rgba(0,0,0,.65);
+  }
+  .levels-header{display:flex;justify-content:space-between;align-items:center;}
+  .levels-title{
+    font-size:20px;font-weight:900;letter-spacing:.1em;
+    background:linear-gradient(180deg,#fff,#8fa8ff);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  .levels-close{
+    width:36px;height:36px;border-radius:50%;
+    background:rgba(255,255,255,.1);border:none;color:#fff;
+    font-size:16px;cursor:pointer;display:grid;place-items:center;
+  }
+  .levels-progress{display:flex;flex-direction:column;gap:6px;}
+  .levels-progress-text{
+    font-size:11px;color:#8b94c9;letter-spacing:.15em;font-weight:800;
+  }
+  .levels-progress-track{
+    height:8px;background:rgba(0,0,0,.5);border-radius:4px;overflow:hidden;
+  }
+  .levels-progress-fill{
+    height:100%;background:linear-gradient(90deg,#ffe066,#ff8a00);
+    transition:width .4s;border-radius:4px;
+  }
+  .levels-grid{
+    display:grid;grid-template-columns:repeat(4,1fr);gap:8px;
+    overflow-y:auto;max-height:55vh;padding:4px;
+  }
+  .level-tile{
+    aspect-ratio:1;border-radius:12px;background:rgba(255,255,255,.06);
+    border:2px solid transparent;color:#fff;font-family:inherit;
+    cursor:pointer;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:2px;padding:6px 4px;
+    transition:all .15s;
+  }
+  .level-tile:hover{background:rgba(255,255,255,.12);}
+  .level-tile:active{transform:scale(.95);}
+  .level-tile .level-num{font-size:20px;font-weight:900;line-height:1;}
+  .level-tile .level-stars{font-size:8px;color:#ffd84a;letter-spacing:1px;}
+  .level-tile .level-status{font-size:12px;margin-top:2px;}
+  .level-tile.locked{opacity:.35;background:rgba(255,255,255,.02);cursor:not-allowed;}
+  .level-tile.locked .level-status{color:#666;}
+  .level-tile.completed{border-color:rgba(126,240,160,.5);background:rgba(126,240,160,.1);}
+  .level-tile.completed .level-status{color:#7ef0a0;}
+  .level-tile.current{
+    border-color:rgba(159,224,255,.8);background:rgba(159,224,255,.15);
+    box-shadow:0 0 20px rgba(159,224,255,.3);
+  }
+  .level-tile.current .level-status{color:#9fe0ff;}
+  @keyframes levelShake{
+    0%,100%{transform:translateX(0);}
+    25%{transform:translateX(-4px);}
+    75%{transform:translateX(4px);}
+  }
+  .level-tile.shake{animation:levelShake .3s;}
+  .level-pill-2{pointer-events:auto;cursor:pointer;}
 </style>
 </head>
 <body>
@@ -610,6 +672,22 @@
       </div>
     </div>
     <button class="btn" id="closeModesBtn">CANCEL</button>
+  </div>
+</div>
+
+<div class="overlay levels-overlay" id="levelsOverlay">
+  <div class="levels-card">
+    <div class="levels-header">
+      <div class="levels-title">LEVELS</div>
+      <button class="levels-close" id="levelsCloseBtn">&#10005;</button>
+    </div>
+    <div class="levels-progress">
+      <div class="levels-progress-text"><span id="levelsProgressText">0/20</span> COMPLETE</div>
+      <div class="levels-progress-track">
+        <div class="levels-progress-fill" id="levelsProgressFill"></div>
+      </div>
+    </div>
+    <div class="levels-grid" id="levelsGrid"></div>
   </div>
 </div>
 
@@ -760,6 +838,9 @@
   var dailyLockedDate = '';
   var dailyTodayBest = 0;
   var dailyHistory = [];
+  var unlockedLevel = 1;
+  var completedLevels = {};
+  var campaignComplete = false;
   var TIMED_TOTAL = 60;
   var timedSeconds = TIMED_TOTAL;
   var timedTimerId = null;
@@ -1845,27 +1926,184 @@
     saveState();
   }
 
+  var LEVEL_DEFS = [
+    { lines: 6,  tier: 1 },
+    { lines: 8,  tier: 1 },
+    { lines: 10, tier: 2 },
+    { lines: 8,  tier: 2 },
+    { lines: 12, tier: 2 },
+    { lines: 14, tier: 3 },
+    { lines: 11, tier: 3 },
+    { lines: 16, tier: 3 },
+    { lines: 18, tier: 4 },
+    { lines: 14, tier: 4 },
+    { lines: 20, tier: 4 },
+    { lines: 22, tier: 4 },
+    { lines: 18, tier: 5 },
+    { lines: 25, tier: 5 },
+    { lines: 28, tier: 5 },
+    { lines: 22, tier: 5 },
+    { lines: 30, tier: 5 },
+    { lines: 32, tier: 5 },
+    { lines: 28, tier: 5 },
+    { lines: 35, tier: 5 }
+  ];
+
+  function getLevelConfig(lv) {
+    if (lv < 1) lv = 1;
+    if (lv > LEVEL_DEFS.length) return { lines: 35, tier: 5 };
+    return LEVEL_DEFS[lv - 1];
+  }
+
+  function loadLevelProgress() {
+    try {
+      var raw = localStorage.getItem('brickdrop.levels');
+      if (!raw) return;
+      var s = JSON.parse(raw);
+      unlockedLevel = s.unlocked || 1;
+      completedLevels = s.completed || {};
+    } catch (e) {}
+  }
+
+  function saveLevelProgress() {
+    try {
+      localStorage.setItem('brickdrop.levels', JSON.stringify({
+        unlocked: unlockedLevel,
+        completed: completedLevels
+      }));
+    } catch (e) {}
+  }
+
+  function openLevelsScreen() {
+    if (gameMode !== 'classic' && gameMode !== 'daily') return;
+    renderLevelsGrid();
+    document.getElementById('levelsOverlay').classList.add('show');
+  }
+
+  function renderLevelsGrid() {
+    var grid = document.getElementById('levelsGrid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    for (var i = 1; i <= LEVEL_DEFS.length; i++) {
+      var tile = document.createElement('button');
+      tile.className = 'level-tile';
+      tile.setAttribute('data-level', i);
+      var cfg = getLevelConfig(i);
+      var stars = '';
+      for (var s = 0; s < 5; s++) stars += (s < cfg.tier) ? '\u2605' : '\u2606';
+      var statusIcon, statusClass;
+      if (completedLevels[i]) {
+        statusIcon = '\u2713';
+        statusClass = 'completed';
+      } else if (i <= unlockedLevel) {
+        statusIcon = '\u25b6';
+        statusClass = (i === level) ? 'current' : '';
+      } else {
+        statusIcon = '\ud83d\udd12';
+        statusClass = 'locked';
+      }
+      if (statusClass) tile.classList.add(statusClass);
+      if (i === level && !completedLevels[i]) tile.classList.add('current');
+      tile.innerHTML = '<div class="level-num">' + i + '</div>' +
+                       '<div class="level-stars">' + stars + '</div>' +
+                       '<div class="level-status">' + statusIcon + '</div>';
+      (function(lv) {
+        tile.addEventListener('click', function() { handleLevelTap(lv); });
+      })(i);
+      grid.appendChild(tile);
+    }
+    var completedCount = Object.keys(completedLevels).length;
+    var total = LEVEL_DEFS.length;
+    document.getElementById('levelsProgressText').textContent = completedCount + '/' + total;
+    document.getElementById('levelsProgressFill').style.width = Math.min(100, (completedCount / total) * 100) + '%';
+  }
+
+  function handleLevelTap(lv) {
+    if (lv > unlockedLevel) {
+      var tile = document.querySelector('.level-tile[data-level="' + lv + '"]');
+      if (tile) {
+        tile.classList.add('shake');
+        setTimeout(function() { tile.classList.remove('shake'); }, 400);
+      }
+      return;
+    }
+    if (lv === level && !gameOver) {
+      document.getElementById('levelsOverlay').classList.remove('show');
+      return;
+    }
+    startLevel(lv);
+  }
+
+  function startLevel(lv) {
+    level = lv;
+    linesThisLevel = 0;
+    score = 0;
+    combo = 0;
+    gameOver = false;
+    animating = false;
+    continuesLeft = 5;
+    board = Array.from({ length: N }, function() { return new Array(N).fill(null); });
+    tray = [null, null, null];
+    hold = null;
+    overlay.classList.remove('show');
+    comboBadge.classList.remove('show');
+    document.getElementById('levelsOverlay').classList.remove('show');
+    clearPreview();
+    if (drag) {
+      drag.ghost.remove();
+      if (drag.idx === -1) holdSlot.classList.remove('picked');
+      else traySlots[drag.idx].classList.remove('picked');
+      drag = null;
+    }
+    newTray();
+    renderBoard();
+    renderTray();
+    renderHold();
+    updateHUD(false);
+    updateLevelPill2();
+    applyLevelTheme();
+    saveState();
+    layout();
+  }
+
+  function showCampaignComplete() {
+    animating = false;
+    campaignComplete = true;
+    var titleEl = document.querySelector('#overlay .card-title');
+    if (titleEl) titleEl.textContent = 'CAMPAIGN COMPLETE!';
+    document.getElementById('finalScore').textContent = score;
+    document.getElementById('finalBest').textContent = best;
+    var msg = document.getElementById('gameoverMsg');
+    if (msg) msg.textContent = '\ud83c\udfc6 You conquered all 20 levels!';
+    var adBtn = document.getElementById('watchAdBtn');
+    if (adBtn) adBtn.style.display = 'none';
+    var rBtn = document.getElementById('restartBtn');
+    if (rBtn) rBtn.textContent = 'PLAY FROM LEVEL 1';
+    overlay.classList.add('show');
+    sfx.excellent(3);
+    speak('Campaign complete');
+    haptic([40, 80, 40, 80, 120]);
+  }
+
   function linesRequiredForLevel(lv) {
-    if (lv === 1) return 5;
-    if (lv === 2) return 6;
-    if (lv === 3) return 7;
-    if (lv === 4) return 8;
-    if (lv <= 8) return 10;
-    if (lv <= 12) return 12;
-    return 15 + (lv - 12) * 2;
+    return getLevelConfig(lv).lines;
   }
 
   function maxCellsForLevel(lv) {
-    if (lv <= 3) return 4;
-    if (lv <= 6) return 6;
+    var tier = getLevelConfig(lv).tier;
+    if (tier <= 2) return 4;
+    if (tier === 3) return 6;
+    if (tier === 4) return 7;
     return 9;
   }
 
   function levelDifficultyFactor(lv) {
-    if (lv <= 3) return 0;
-    if (lv <= 6) return (lv - 3) * 0.2;
-    if (lv <= 10) return 0.6 + (lv - 6) * 0.1;
-    return 1.0;
+    var tier = getLevelConfig(lv).tier;
+    if (tier === 1) return 0;
+    if (tier === 2) return 0.15;
+    if (tier === 3) return 0.35;
+    if (tier === 4) return 0.6;
+    return 0.85;
   }
 
   function updateLevelPill2() {
@@ -1918,23 +2156,38 @@
 
   function triggerLevelUp() {
     animating = true;
-    level++;
-    linesThisLevel = 0;
+    var wasNewProgress = (level >= unlockedLevel);
+    completedLevels[level] = true;
+    if (wasNewProgress && level < LEVEL_DEFS.length) {
+      unlockedLevel = level + 1;
+    }
+    saveLevelProgress();
     applyLevelTheme();
-    updateLevelPill2();
     sfx.excellent(3);
     haptic([30, 50, 30, 50, 100]);
-    showCallout('LEVEL ' + level + '!', 'epic');
-    speak('Level ' + level);
+    showCallout('LEVEL ' + level + ' CLEAR!', 'epic');
+    speak('Level clear');
+    var nextLevel = level + 1;
+    linesThisLevel = 0;
+    updateLevelPill2();
     setTimeout(function () {
+      if (level >= LEVEL_DEFS.length) {
+        showCampaignComplete();
+        return;
+      }
+      level = nextLevel;
+      linesThisLevel = 0;
       board = Array.from({ length: N }, function () { return new Array(N).fill(null); });
       renderBoard();
       newTray();
       renderTray();
       renderHold();
+      updateLevelPill2();
+      applyLevelTheme();
       saveState();
+      if (wasNewProgress) showCallout('LEVEL ' + level, 'combo');
       animating = false;
-    }, 800);
+    }, 1500);
   }
 
   function startTimedTimer() {
@@ -2055,7 +2308,9 @@
     animating = false;
     tray = [null, null, null];
     hold = null;
+    linesThisLevel = 0;
     continuesLeft = 5;
+    campaignComplete = false;
     if (gameMode === 'timed') {
       stopTimedTimer();
       timedSeconds = TIMED_TOTAL;
@@ -2595,8 +2850,29 @@
 
   document.getElementById('shareBtn').addEventListener('click', shareScore);
 
+  document.getElementById('levelPill2').addEventListener('click', function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (gameMode === 'classic') openLevelsScreen();
+  });
+  document.getElementById('levelsCloseBtn').addEventListener('click', function () {
+    document.getElementById('levelsOverlay').classList.remove('show');
+  });
+  document.getElementById('levelsOverlay').addEventListener('click', function (e) {
+    if (e.target.id === 'levelsOverlay') {
+      document.getElementById('levelsOverlay').classList.remove('show');
+    }
+  });
+
   document.getElementById('restartBtn').addEventListener('click', function () {
     initAudio();
+    if (campaignComplete) {
+      campaignComplete = false;
+      level = 1;
+      linesThisLevel = 0;
+      var rBtn = document.getElementById('restartBtn');
+      if (rBtn) rBtn.textContent = 'END GAME';
+    }
     restart();
   });
 
@@ -2615,6 +2891,7 @@
   }
 
   function boot() {
+    loadLevelProgress();
     muteBtn.innerHTML = masterMuted ? '&#128263;' : '&#128266;';
     console.log('[mode] loaded on boot:', gameMode);
     updateModeBadge();
