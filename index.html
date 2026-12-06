@@ -1062,23 +1062,74 @@
     osc2.start(startTime); osc2.stop(startTime + attack + decay * 0.55 + 0.05);
   }
 
-  function scheduleMusicLoop() {
-    if (!audioCtx || !musicScheduled) return;
-    var now = audioCtx.currentTime + 0.05;
-    var bpm = 76;
-    var beat = 60 / bpm;
-    var bar = beat * 4;
-    var loopLen = bar * 4;
+  var musicTension = 'calm';
+  var tensionDrone = null;
+  var tensionDroneGain = null;
 
-    // Bright uplifting progression: C - G - Am - F
-    var progression = [
+  function boardFillPercent() {
+    var filled = 0;
+    for (var r = 0; r < N; r++) {
+      for (var c = 0; c < N; c++) {
+        if (board[r][c] !== null) filled++;
+      }
+    }
+    return filled / (N * N);
+  }
+
+  function computeTension() {
+    var fill = boardFillPercent();
+    if (fill >= 0.6) return 'tense';
+    if (fill >= 0.4) return 'building';
+    return 'calm';
+  }
+
+  function ensureTensionDrone() {
+    if (tensionDrone || !audioCtx || !musicGain) return;
+    try {
+      tensionDrone = audioCtx.createOscillator();
+      tensionDroneGain = audioCtx.createGain();
+      tensionDrone.type = 'sine';
+      tensionDrone.frequency.value = 55;
+      tensionDroneGain.gain.value = 0;
+      tensionDrone.connect(tensionDroneGain);
+      tensionDroneGain.connect(musicGain);
+      tensionDrone.start();
+    } catch (e) {}
+  }
+
+  function updateMusicTension() {
+    var newTension = computeTension();
+    if (newTension === musicTension) return;
+    musicTension = newTension;
+    ensureTensionDrone();
+    if (tensionDroneGain && audioCtx) {
+      var target = (newTension === 'tense') ? 0.09 : (newTension === 'building' ? 0.04 : 0);
+      try {
+        tensionDroneGain.gain.setTargetAtTime(target, audioCtx.currentTime, 0.8);
+      } catch (e) {}
+    }
+  }
+
+  function getMusicProgression(tension) {
+    if (tension === 'tense') {
+      return [
+        { bass: 110.00, arp: [220.00, 261.63, 329.63, 440.00] },
+        { bass: 87.31,  arp: [174.61, 220.00, 261.63, 349.23] },
+        { bass: 73.42,  arp: [146.83, 174.61, 220.00, 293.66] },
+        { bass: 82.41,  arp: [164.81, 207.65, 246.94, 329.63] }
+      ];
+    }
+    return [
       { bass: 130.81, arp: [329.63, 392.00, 523.25, 659.25] },
       { bass: 98.00,  arp: [293.66, 392.00, 493.88, 587.33] },
       { bass: 110.00, arp: [329.63, 440.00, 523.25, 659.25] },
       { bass: 87.31,  arp: [261.63, 349.23, 440.00, 523.25] }
     ];
+  }
 
-    var melody = [
+  function getMusicMelody(tension, bar) {
+    if (tension !== 'calm') return [];
+    return [
       { t: 0,                f: 659.25, d: 0.8 },
       { t: 1.0,              f: 783.99, d: 0.8 },
       { t: 2.0,              f: 1046.50, d: 1.6 },
@@ -1091,6 +1142,18 @@
       { t: bar * 3 + 2.0,    f: 523.25, d: 1.6 },
       { t: bar * 3 + 3.5,    f: 349.23, d: 1.6 }
     ];
+  }
+
+  function scheduleMusicLoop() {
+    if (!audioCtx || !musicScheduled) return;
+    var now = audioCtx.currentTime + 0.05;
+    var bpm = 76;
+    var beat = 60 / bpm;
+    var bar = beat * 4;
+    var loopLen = bar * 4;
+
+    var progression = getMusicProgression(musicTension);
+    var melody = getMusicMelody(musicTension, bar);
 
     for (var i = 0; i < 4; i++) {
       var chord = progression[i];
@@ -1181,8 +1244,12 @@
       notes.forEach(function (f, i) { tone(f * 2, 0.12, 'triangle', 0.04, i * 0.07); });
     },
     over: function () {
-      [392, 330, 262, 196].forEach(function (f, i) { tone(f, 0.28, 'triangle', 0.08, i * 0.14); });
-      noiseBurst(0.4, 0.06, 0.1);
+      tone(392.00, 0.3, 'triangle', 0.1, 0);
+      tone(329.63, 0.3, 'triangle', 0.1, 0.18);
+      tone(261.63, 0.35, 'triangle', 0.1, 0.36);
+      tone(196.00, 0.6, 'triangle', 0.12, 0.54);
+      tone(98.00, 0.9, 'sine', 0.1, 0.7);
+      noiseBurst(0.4, 0.06, 0.6);
     },
     golden: function (count) {
       var notes = [1046.50, 1318.51, 1567.98, 2093.00];
@@ -1190,6 +1257,32 @@
       for (var i = 0; i < n; i++) {
         tone(notes[i], 0.2, 'sine', 0.13, i * 0.055);
         tone(notes[i] * 1.5, 0.15, 'triangle', 0.05, i * 0.055);
+      }
+    },
+    start: function () {
+      tone(523.25, 0.15, 'sine', 0.09, 0);
+      tone(659.25, 0.15, 'sine', 0.09, 0.08);
+      tone(783.99, 0.15, 'sine', 0.09, 0.16);
+      tone(1046.50, 0.4, 'sine', 0.11, 0.24);
+      for (var i = 0; i < 3; i++) {
+        tone(2093.00 + i * 220, 0.12, 'sine', 0.04, 0.4 + i * 0.05);
+      }
+    },
+    splash: function (count) {
+      count = count || 1;
+      for (var i = 0; i < Math.min(count, 3); i++) {
+        noiseBurst(0.18, 0.09, i * 0.03);
+      }
+      tone(140, 0.22, 'sine', 0.11, 0, 60);
+    },
+    rise: function () {
+      tone(200, 0.35, 'sine', 0.09, 0, 900);
+      tone(400, 0.3, 'triangle', 0.06, 0.08, 1400);
+    },
+    sparkle: function () {
+      var notes = [1046.50, 1318.51, 1567.98, 2093.00];
+      for (var i = 0; i < notes.length; i++) {
+        tone(notes[i], 0.3, 'sine', 0.06, i * 0.05);
       }
     }
   };
@@ -1898,12 +1991,15 @@
 
     if (cleared > 0) {
       combo++;
+      if (combo >= 2 && sfx.rise) sfx.rise();
       var gain = cleared * 10 * combo;
       score += gain;
       var br = boardEl.getBoundingClientRect();
       var hard = cleared >= 2;
       screenShake(hard);
       sfx.clear(combo, cleared);
+      if (sfx.splash) sfx.splash(cleared);
+      if (cleared >= 2 && sfx.sparkle) sfx.sparkle();
 
       var indices = new Set();
       lines.rows.forEach(function (r) { for (var c = 0; c < N; c++) indices.add(r * N + c); });
@@ -1999,6 +2095,7 @@
       renderTray();
     }
     updateHUD(false);
+    updateMusicTension();
     saveState();
     checkGameOver();
   }
@@ -2193,7 +2290,9 @@
     updateHUD(false);
     updateLevelPill2();
     applyLevelTheme();
+    updateMusicTension();
     saveState();
+    try { sfx.start(); } catch (e) {}
     layout();
   }
 
@@ -2657,6 +2756,8 @@
     updateModeSelection();
     modesOverlay.classList.remove('show');
     showModeBanner();
+    updateMusicTension();
+    try { sfx.start(); } catch (e) {}
     layout();
   }
 
@@ -2921,6 +3022,7 @@
     sfx.excellent(2);
     haptic([20, 40, 20]);
     speakRandom('extraLife');
+    updateMusicTension();
     if (gameMode === 'timed') startTimedTimer();
   }
 
@@ -3023,6 +3125,7 @@
       if (rBtn) rBtn.textContent = 'END GAME';
     }
     restart();
+    try { sfx.start(); } catch (e) {}
   });
 
   var resizeTimer = null;
