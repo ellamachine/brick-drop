@@ -156,11 +156,6 @@
       inset 0 -2px 3px rgba(120,70,0,.35),
       0 0 12px rgba(255,215,60,.75),
       0 1px 3px rgba(80,40,0,.35);
-    animation:goldenShine 1.8s ease-in-out infinite;
-  }
-  @keyframes goldenShine{
-    0%,100%{filter:brightness(1) saturate(1);}
-    50%{filter:brightness(1.2) saturate(1.15);}
   }
   @keyframes pop{0%{transform:scale(.55)}60%{transform:scale(1.09)}100%{transform:scale(1)}}
   .tile.pop{animation:pop .26s cubic-bezier(.3,1.6,.5,1);}
@@ -722,6 +717,11 @@
   }
 
   var audioCtx = null;
+  setInterval(function () {
+    if (audioCtx && audioCtx.state === 'suspended') {
+      try { audioCtx.resume(); } catch (e) {}
+    }
+  }, 2000);
   var musicGain = null;
   var musicScheduled = false;
   var musicTimer = null;
@@ -741,14 +741,18 @@
   }
 
   function ensureAudioActive() {
+    if (!audioCtx) { try { initAudio(); } catch (e) {} }
     if (audioCtx && audioCtx.state === 'suspended') {
       try { audioCtx.resume(); } catch (e) {}
     }
   }
   document.addEventListener('pointerdown', ensureAudioActive, { capture: true, passive: true });
+  document.addEventListener('pointerup', ensureAudioActive, { capture: true, passive: true });
   document.addEventListener('touchstart', ensureAudioActive, { capture: true, passive: true });
+  document.addEventListener('touchend', ensureAudioActive, { capture: true, passive: true });
   document.addEventListener('click', ensureAudioActive, { capture: true });
   document.addEventListener('keydown', ensureAudioActive, { capture: true });
+  document.addEventListener('mousedown', ensureAudioActive, { capture: true });
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) ensureAudioActive();
   });
@@ -1225,7 +1229,7 @@
       var col = colors[Math.floor(Math.random() * colors.length)];
       p.style.background = col;
       p.style.boxShadow = '0 0 8px ' + col;
-      p.style.animationDelay = (Math.random() * 100) + 'ms';
+      p.style.animationDelay = (Math.random() * 40) + 'ms';
       dragLayer.appendChild(p);
       (function (node) { setTimeout(function () { node.remove(); }, 1900); })(p);
     }
@@ -1342,7 +1346,8 @@
 
     // Hold slot catch — ONLY when board placement invalid
     var holdRect = holdSlot.getBoundingClientRect();
-    var overHold = (px >= holdRect.left && px <= holdRect.right && py >= holdRect.top && py <= holdRect.bottom);
+    var PAD = 40;
+    var overHold = (px >= holdRect.left - PAD && px <= holdRect.right + PAD && py >= holdRect.top - PAD && py <= holdRect.bottom + PAD);
     if (overHold) {
       holdSlot.classList.add('drag-over');
     } else {
@@ -1371,11 +1376,12 @@
     var d = drag;
     drag = null;
 
-    // Handle drop on hold slot
+    // Handle drop on hold slot (expanded hit zone for fingers)
     var overHold = false;
     var holdRect = holdSlot.getBoundingClientRect();
-    if (e.clientX >= holdRect.left && e.clientX <= holdRect.right &&
-        e.clientY >= holdRect.top && e.clientY <= holdRect.bottom) {
+    var PAD3 = 40;
+    if (e.clientX >= holdRect.left - PAD3 && e.clientX <= holdRect.right + PAD3 &&
+        e.clientY >= holdRect.top - PAD3 && e.clientY <= holdRect.bottom + PAD3) {
       overHold = true;
     }
 
@@ -1493,7 +1499,7 @@
         var cc = i % N;
         var cx = br.left + (cc + 0.5) * boardCell;
         var cy = br.top + (rr + 0.5) * boardCell;
-        spawnParticles(cx, cy, hard ? 4 : 3, hard);
+        spawnParticles(cx, cy, hard ? 2 : 1, hard);
       });
       lines.rows.forEach(function (r) { spawnRing(br.left + br.width / 2, br.top + (r + 0.5) * boardCell, boardCell * 2); });
       lines.cols.forEach(function (c) { spawnRing(br.left + (c + 0.5) * boardCell, br.top + br.height / 2, boardCell * 2); });
