@@ -401,6 +401,12 @@
     font-size:8px;font-weight:900;letter-spacing:.14em;
     vertical-align:middle;
   }
+  .zen-timer{
+    position:absolute;top:6px;right:6px;padding:3px 10px;
+    border-radius:999px;background:rgba(159,224,255,.18);color:#9fe0ff;
+    font-size:10px;font-weight:900;letter-spacing:.12em;
+    font-variant-numeric:tabular-nums;z-index:25;pointer-events:none;display:none;
+  }
   .settings-title{
     text-align:center;font-size:18px;font-weight:900;letter-spacing:.1em;margin-bottom:14px;
     background:linear-gradient(180deg,#fff,#8fa8ff);
@@ -466,6 +472,7 @@
   </header>
 
   <div class="board-wrap" id="boardWrap">
+    <div class="zen-timer" id="zenTimer">10:00</div>
     <div class="board-frame" id="boardFrame">
       <div class="board" id="board"></div>
     </div>
@@ -651,7 +658,19 @@
   var tray = [null, null, null];
   var hold = null;
   var score = 0;
-  var best = parseInt(localStorage.getItem('brickdrop.best') || '0', 10) || 0;
+  function bestKeyFor(mode) { return 'brickdrop.best.' + (mode || gameMode); }
+  function getBestFor(mode) {
+    var v = localStorage.getItem(bestKeyFor(mode));
+    if (v !== null) return parseInt(v, 10) || 0;
+    var legacy = localStorage.getItem('brickdrop.best');
+    if (legacy && (mode || gameMode) === 'classic') {
+      localStorage.setItem(bestKeyFor(mode), legacy);
+      return parseInt(legacy, 10) || 0;
+    }
+    return 0;
+  }
+  function setBestFor(val, mode) { localStorage.setItem(bestKeyFor(mode), String(val)); }
+  var best = getBestFor();
   var combo = 0;
   var gameOver = false;
   var animating = false;
@@ -663,6 +682,10 @@
   var scoreAnimId = 0;
   var masterMuted = localStorage.getItem('brickdrop.muted') === '1';
   var gameMode = localStorage.getItem('brickdrop.mode') || 'classic';
+  var zenSeconds = 0;
+  var zenTimerId = null;
+  var ZEN_AD_INTERVAL = 600;
+  var adPurpose = 'continue';
   var timeLeft = 0;
   var timedInterval = null;
   var continuesLeft = 5;
@@ -1088,14 +1111,14 @@
 
   function saveState() {
     try {
-      localStorage.setItem('brickdrop.state', JSON.stringify({
+      localStorage.setItem('brickdrop.state.' + gameMode, JSON.stringify({
         board: board, tray: tray, hold: hold, score: score, combo: combo, continuesLeft: continuesLeft
       }));
     } catch (e) {}
   }
   function loadState() {
     try {
-      var raw = localStorage.getItem('brickdrop.state');
+      var raw = localStorage.getItem('brickdrop.state.' + gameMode);
       if (!raw) return false;
       var s = JSON.parse(raw);
       if (!s || !Array.isArray(s.board) || s.board.length !== N) return false;
@@ -1110,7 +1133,7 @@
     } catch (e) { return false; }
   }
   function clearState() {
-    try { localStorage.removeItem('brickdrop.state'); } catch (e) {}
+    try { localStorage.removeItem('brickdrop.state.' + gameMode); } catch (e) {}
   }
 
   function layout() {
@@ -1587,7 +1610,7 @@
 
     if (score > best) {
       best = score;
-      localStorage.setItem('brickdrop.best', String(best));
+      setBestFor(best);
     }
     updateHUD(false);
     document.getElementById('finalScore').textContent = score;
@@ -1692,6 +1715,40 @@
     if (badge) badge.textContent = gameMode.toUpperCase();
   }
 
+  function startZenTimer() {
+    if (zenTimerId) return;
+    if (gameMode !== 'zen') return;
+    zenTimerId = setInterval(function () {
+      if (gameOver || adInProgress || drag || animating) return;
+      if (document.hidden) return;
+      var so = document.getElementById('settingsOverlay');
+      if (so && so.classList.contains('show')) return;
+      var mo = document.getElementById('modesOverlay');
+      if (mo && mo.classList.contains('show')) return;
+      zenSeconds++;
+      if (zenSeconds >= ZEN_AD_INTERVAL) {
+        zenSeconds = 0;
+        updateZenTimerDisplay();
+        showAdModal('zen');
+        return;
+      }
+      updateZenTimerDisplay();
+    }, 1000);
+  }
+
+  function stopZenTimer() {
+    if (zenTimerId) {
+      clearInterval(zenTimerId);
+      zenTimerId = null;
+    }
+  }
+
+  function updateZenTimerDisplay() {
+    // Timer runs in background only — never shown (per user request)
+    var el = document.getElementById('zenTimer');
+    if (el) el.style.display = 'none';
+  }
+
   function updateModeSelection() {
     modeOptions.forEach(function (el) {
       if (el.getAttribute('data-mode') === gameMode) {
@@ -1708,13 +1765,58 @@
       modesOverlay.classList.remove('show');
       return;
     }
+
+    // 1. Save the current mode's board/score to its own slot
+    saveState();
+
+    // 2. Switch mode
     gameMode = mode;
     localStorage.setItem('brickdrop.mode', gameMode);
-    console.log('[mode] saved:', gameMode, '| verified:', localStorage.getItem('brickdrop.mode'));
+
+    // 3. Load new mode's best score
+    best = getBestFor();
+
+    // 4. Stop any running timers from the old mode
+    zenSeconds = 0;
+    stopZenTimer();
+
+    // 5. Reset transient UI
+    overlay.classList.remove('show');
+    comboBadge.classList.remove('show');
+    clearPreview();
+    if (drag) {
+      drag.ghost.remove();
+      if (drag.idx === -1) holdSlot.classList.remove('picked');
+      else traySlots[drag.idx].classList.remove('picked');
+      drag = null;
+    }
+
+    // 6. Reset game variables to clean slate
+    board = Array.from({ length: N }, function () { return new Array(N).fill(null); });
+    tray = [null, null, null];
+    hold = null;
+    score = 0;
+    combo = 0;
+    gameOver = false;
+    animating = false;
+    continuesLeft = 5;
+
+    // 7. Load the NEW mode's saved state (Option A — save/restore)
+    if (loadState() === false) newTray();
+
+    // 8. Render
+    renderBoard();
+    renderTray();
+    renderHold();
+    updateHUD(false);
+    updateZenTimerDisplay();
+    if (gameMode === 'zen') startZenTimer();
+
+    // 9. Close modal + banner
     updateModeSelection();
     modesOverlay.classList.remove('show');
-    restart();
     showModeBanner();
+    layout();
   }
 
   function showModeBanner() {
@@ -1827,14 +1929,20 @@
     }
   }
 
-  function showAdModal() {
+  function showAdModal(purpose) {
+    adPurpose = purpose || 'continue';
     if (adInProgress) return;
-    if (continuesLeft <= 0) return;
+    if (adPurpose === 'continue' && continuesLeft <= 0) return;
     adInProgress = true;
     initAudio();
     var modal = document.getElementById('adModal');
     var countEl = document.getElementById('adCountdown');
     var skipBtn = document.getElementById('adSkipBtn');
+    var adLabel = modal.querySelector('.ad-label');
+    var adTitle = modal.querySelector('.ad-title');
+    if (adLabel) adLabel.textContent = adPurpose === 'zen' ? 'SPONSORED BREAK' : 'SIMULATED AD';
+    if (adTitle) adTitle.textContent = adPurpose === 'zen' ? 'Zen break \u2014 back in a moment' : 'Your ad could be here';
+    var claimText = adPurpose === 'zen' ? 'RESUME' : 'CLAIM LIFE';
     var secs = 5;
     countEl.textContent = secs;
     skipBtn.textContent = 'SKIP IN ' + secs;
@@ -1845,7 +1953,7 @@
       countEl.textContent = Math.max(0, secs);
       if (secs <= 0) {
         skipBtn.disabled = false;
-        skipBtn.textContent = 'CLAIM LIFE';
+        skipBtn.textContent = claimText;
         if (adTimer) { clearInterval(adTimer); adTimer = null; }
       } else {
         skipBtn.textContent = 'SKIP IN ' + secs;
@@ -1858,6 +1966,14 @@
     adInProgress = false;
     if (adTimer) { clearInterval(adTimer); adTimer = null; }
     document.getElementById('adModal').classList.remove('show');
+
+    if (adPurpose === 'zen') {
+      zenSeconds = 0;
+      updateZenTimerDisplay();
+      adPurpose = 'continue';
+      return;
+    }
+
     continuesLeft--;
 
     var clearedIndices = [];
@@ -1944,6 +2060,8 @@
     updateHUD(false);
     updateContinuesDisplay();
     checkGameOver();
+    updateZenTimerDisplay();
+    if (gameMode === 'zen') startZenTimer();
     setTimeout(layout, 120);
     setTimeout(layout, 500);
   }
