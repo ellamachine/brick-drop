@@ -763,6 +763,11 @@
       <span class="setting-label">VOICE</span>
       <label class="switch"><input type="checkbox" id="speechToggle"><span class="switch-slider"></span></label>
     </div>
+    <div class="vol-row">
+      <span class="vol-icon">&#128265;</span>
+      <input type="range" id="voiceVol" min="0" max="100" value="75">
+      <span class="vol-icon">&#128266;</span>
+    </div>
 
     <div class="setting-row">
       <span class="setting-label">SHOW TUTORIAL AGAIN</span>
@@ -934,7 +939,7 @@
   var adInProgress = false;
   var adTimer = null;
 
-  var settings = { sfxOn: true, sfxVol: 0.7, musicOn: true, musicVol: 0.35, speechOn: true, hapticsOn: true };
+  var settings = { sfxOn: true, sfxVol: 0.7, musicOn: true, musicVol: 0.35, speechOn: true, voiceVol: 0.75, hapticsOn: true };
   try {
     var stored = localStorage.getItem('brickdrop.settings');
     if (stored) {
@@ -1218,23 +1223,64 @@
   document.addEventListener('click', warmUpVoice);
   document.addEventListener('pointerdown', warmUpVoice, { passive: true });
 
+  var VOICE_WORDS = {
+    good: ['Nice', 'Good', 'Well done', 'Sweet', 'Great', 'Lovely'],
+    great: ['Excellent', 'Fantastic', 'Brilliant', 'Awesome', 'Superb', 'Wonderful'],
+    amazing: ['Amazing', 'Incredible', 'Outstanding', 'Unstoppable', 'Legendary', 'Phenomenal'],
+    levelClear: ['Level clear', 'Next level', 'Onwards', 'Well played'],
+    gameOver: ['Game over', 'So close', 'Try again', 'Keep at it'],
+    extraLife: ['Extra life', 'Back in', 'One more chance', 'Saved'],
+    timeUp: ["Time's up", 'Time over', 'Clock ran out'],
+    campaignComplete: ['Campaign complete', 'You did it', 'All done', 'Champion']
+  };
+  var _lastVoiceIdx = {};
+
+  function pickVoiceWord(category) {
+    var words = VOICE_WORDS[category] || VOICE_WORDS.good;
+    if (words.length === 1) return words[0];
+    var idx, attempts = 0;
+    do {
+      idx = Math.floor(Math.random() * words.length);
+      attempts++;
+    } while (idx === _lastVoiceIdx[category] && attempts < 6);
+    _lastVoiceIdx[category] = idx;
+    return words[idx];
+  }
+
+  function speakRandom(category) {
+    speak(pickVoiceWord(category));
+  }
+
   function speak(text) {
     if (!settings.speechOn || masterMuted) return;
     if (!('speechSynthesis' in window)) return;
     try {
       window.speechSynthesis.cancel();
       var u = new SpeechSynthesisUtterance(text);
-      u.volume = Math.min(1, settings.sfxVol + 0.2);
-      u.rate = 1.05;
-      u.pitch = 1.05;
+      u.volume = (settings.voiceVol !== undefined ? settings.voiceVol : 0.75);
+      u.rate = 0.9;
+      u.pitch = 0.95;
       var voices = _voicesCached || window.speechSynthesis.getVoices();
       if (voices && voices.length > 0) {
-        for (var i = 0; i < voices.length; i++) {
-          if (voices[i].lang && voices[i].lang.indexOf('en') === 0) {
-            u.voice = voices[i];
-            break;
+        var preferred = null;
+        var warmVoices = ['Samantha', 'Karen', 'Moira', 'Tessa', 'Alex', 'Daniel', 'Google UK English Female', 'Google US English'];
+        for (var p = 0; p < warmVoices.length && !preferred; p++) {
+          for (var w = 0; w < voices.length; w++) {
+            if (voices[w].name && voices[w].name.indexOf(warmVoices[p]) >= 0) {
+              preferred = voices[w];
+              break;
+            }
           }
         }
+        if (!preferred) {
+          for (var i = 0; i < voices.length; i++) {
+            if (voices[i].lang && voices[i].lang.indexOf('en') === 0) {
+              preferred = voices[i];
+              break;
+            }
+          }
+        }
+        if (preferred) u.voice = preferred;
       }
       window.speechSynthesis.speak(u);
     } catch (e) {}
@@ -1896,19 +1942,22 @@
       if (cnt) floatScore('+' + gain, cxSum / cnt, cySum / cnt, '#ffe066');
 
       if (cleared >= 3 || combo >= 3) {
-        showCallout('AMAZING!', 'epic');
+        var _amWord = pickVoiceWord('amazing');
+        showCallout(_amWord.toUpperCase() + '!', 'epic');
         sfx.excellent(3);
-        speak('Amazing');
+        speak(_amWord);
         haptic([25, 40, 25, 40, 60]);
       } else if (cleared === 2 || combo === 2) {
-        showCallout('EXCELLENT!', 'combo');
+        var _grWord = pickVoiceWord('great');
+        showCallout(_grWord.toUpperCase() + '!', 'combo');
         sfx.excellent(2);
-        speak('Excellent');
+        speak(_grWord);
         haptic([20, 30, 40]);
       } else if (cleared === 1 && combo === 1) {
-        showCallout('NICE!', '');
+        var _gdWord = pickVoiceWord('good');
+        showCallout(_gdWord.toUpperCase() + '!', '');
         sfx.excellent(1);
-        speak('Nice');
+        speak(_gdWord);
         haptic(30);
       }
 
@@ -2163,7 +2212,7 @@
     if (rBtn) rBtn.textContent = 'PLAY FROM LEVEL 1';
     overlay.classList.add('show');
     sfx.excellent(3);
-    speak('Campaign complete');
+    speakRandom('campaignComplete');
     haptic([40, 80, 40, 80, 120]);
   }
 
@@ -2322,7 +2371,7 @@
     if (gameOver) return;
     gameOver = true;
     sfx.over();
-    speak('Time up');
+    speakRandom('timeUp');
     haptic([40, 60, 40, 60, 100]);
     if (score > best) {
       best = score;
@@ -2352,7 +2401,7 @@
     var _titleEl = document.querySelector('#overlay .card-title');
     if (_titleEl) _titleEl.textContent = 'GAME OVER';
     sfx.over();
-    speak('Game over');
+    speakRandom('gameOver');
     haptic([40, 60, 40, 60, 100]);
 
     if (score > best) {
@@ -2430,6 +2479,7 @@
   var hapticsToggle = document.getElementById('hapticsToggle');
   var sfxVol = document.getElementById('sfxVol');
   var musicVol = document.getElementById('musicVol');
+  var voiceVol = document.getElementById('voiceVol');
 
   function syncSettingsUI() {
     sfxToggle.checked = settings.sfxOn;
@@ -2439,6 +2489,7 @@
     hapticsToggle.checked = hapticsOK ? settings.hapticsOn : false;
     sfxVol.value = Math.round(settings.sfxVol * 100);
     musicVol.value = Math.round(settings.musicVol * 100);
+    if (voiceVol) voiceVol.value = Math.round((settings.voiceVol !== undefined ? settings.voiceVol : 0.75) * 100);
   }
 
   sfxToggle.addEventListener('change', function () { settings.sfxOn = sfxToggle.checked; saveSettings(); });
@@ -2471,6 +2522,11 @@
   musicVol.addEventListener('input', function () {
     settings.musicVol = parseInt(musicVol.value, 10) / 100; saveSettings(); updateMusicGain();
   });
+  if (voiceVol) {
+    voiceVol.addEventListener('input', function () {
+      settings.voiceVol = parseInt(voiceVol.value, 10) / 100; saveSettings();
+    });
+  }
 
   var modesBtn = document.getElementById('modesBtn');
   var modesOverlay = document.getElementById('modesOverlay');
@@ -2864,7 +2920,7 @@
     showCallout('LIFE!', 'epic');
     sfx.excellent(2);
     haptic([20, 40, 20]);
-    speak('Life');
+    speakRandom('extraLife');
     if (gameMode === 'timed') startTimedTimer();
   }
 
