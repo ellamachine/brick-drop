@@ -455,6 +455,24 @@
   }
   .level-pill-2.show{display:inline-block;}
   body { transition: background-image 0.7s ease; }
+  .timed-display{
+    position:absolute;top:6px;left:50%;transform:translateX(-50%);
+    padding:5px 16px;border-radius:999px;
+    background:rgba(255,90,60,.22);border:2px solid rgba(255,140,90,.55);
+    color:#ff9a6a;font-size:20px;font-weight:900;font-variant-numeric:tabular-nums;
+    z-index:26;display:none;letter-spacing:.05em;
+    box-shadow:0 4px 12px rgba(0,0,0,.4),0 0 20px rgba(255,100,50,.3);
+  }
+  .timed-display.show{display:block;}
+  .timed-display.urgent{
+    background:rgba(255,50,50,.5);color:#ff5555;
+    border-color:rgba(255,80,80,.8);
+    animation:timedPulse .5s ease-in-out infinite alternate;
+  }
+  @keyframes timedPulse{
+    from{transform:translateX(-50%) scale(1);}
+    to{transform:translateX(-50%) scale(1.08);}
+  }
 </style>
 </head>
 <body>
@@ -480,6 +498,7 @@
 
   <div class="board-wrap" id="boardWrap">
     <div class="level-pill-2" id="levelPill2">LV 1</div>
+    <div class="timed-display" id="timedDisplay">60s</div>
     <div class="zen-timer" id="zenTimer">10:00</div>
     <div class="board-frame" id="boardFrame">
       <div class="board" id="board"></div>
@@ -694,6 +713,9 @@
   var zenTimerId = null;
   var ZEN_AD_INTERVAL = 600;
   var adPurpose = 'continue';
+  var TIMED_TOTAL = 60;
+  var timedSeconds = TIMED_TOTAL;
+  var timedTimerId = null;
   var level = 1;
   var linesThisLevel = 0;
   var timeLeft = 0;
@@ -1769,6 +1791,71 @@
     }, 800);
   }
 
+  function startTimedTimer() {
+    if (timedTimerId) return;
+    if (gameMode !== 'timed') return;
+    timedSeconds = TIMED_TOTAL;
+    updateTimedDisplay();
+    timedTimerId = setInterval(function () {
+      if (gameOver || adInProgress || drag) return;
+      if (document.hidden) return;
+      if (animating) return;
+      timedSeconds--;
+      if (timedSeconds <= 0) {
+        timedSeconds = 0;
+        updateTimedDisplay();
+        stopTimedTimer();
+        triggerTimedGameOver();
+        return;
+      }
+      updateTimedDisplay();
+    }, 1000);
+  }
+
+  function stopTimedTimer() {
+    if (timedTimerId) {
+      clearInterval(timedTimerId);
+      timedTimerId = null;
+    }
+  }
+
+  function updateTimedDisplay() {
+    var el = document.getElementById('timedDisplay');
+    if (!el) return;
+    if (gameMode !== 'timed') {
+      el.classList.remove('show');
+      el.classList.remove('urgent');
+      return;
+    }
+    el.classList.add('show');
+    el.textContent = timedSeconds + 's';
+    if (timedSeconds <= 10) {
+      el.classList.add('urgent');
+    } else {
+      el.classList.remove('urgent');
+    }
+  }
+
+  function triggerTimedGameOver() {
+    if (gameMode !== 'timed') return;
+    if (gameOver) return;
+    gameOver = true;
+    sfx.over();
+    speak('Time up');
+    haptic([40, 60, 40, 60, 100]);
+    if (score > best) {
+      best = score;
+      setBestFor(best);
+    }
+    updateHUD(false);
+    document.getElementById('finalScore').textContent = score;
+    document.getElementById('finalBest').textContent = best;
+    var titleEl = document.querySelector('#overlay .card-title');
+    if (titleEl) titleEl.textContent = 'TIME UP!';
+    updateContinuesDisplay();
+    setTimeout(function () { overlay.classList.add('show'); }, 320);
+  }
+
   function checkGameOver() {
     var remaining = tray.filter(function (p) { return p !== null; });
     if (remaining.length === 0) return;
@@ -1780,6 +1867,9 @@
     }
 
     gameOver = true;
+    if (gameMode === 'timed') stopTimedTimer();
+    var _titleEl = document.querySelector('#overlay .card-title');
+    if (_titleEl) _titleEl.textContent = 'GAME OVER';
     sfx.over();
     speak('Game over');
     haptic([40, 60, 40, 60, 100]);
@@ -1807,6 +1897,11 @@
     tray = [null, null, null];
     hold = null;
     continuesLeft = 5;
+    if (gameMode === 'timed') {
+      stopTimedTimer();
+      timedSeconds = TIMED_TOTAL;
+      updateTimedDisplay();
+    }
     if (drag) {
       drag.ghost.remove();
       if (drag.idx === -1) holdSlot.classList.remove('picked');
@@ -1989,6 +2084,7 @@
     updateLevelPill2();
     applyLevelTheme();
     if (gameMode === 'zen') startZenTimer();
+    if (gameMode === 'timed') startTimedTimer();
 
     // 9. Close modal + banner
     updateModeSelection();
@@ -2153,6 +2249,11 @@
     }
 
     continuesLeft--;
+    if (gameMode === 'timed') {
+      stopTimedTimer();
+      timedSeconds = TIMED_TOTAL;
+      updateTimedDisplay();
+    }
 
     var clearedIndices = [];
     var rowsToClear = [];
@@ -2194,6 +2295,7 @@
     sfx.excellent(2);
     haptic([20, 40, 20]);
     speak('Life');
+    if (gameMode === 'timed') startTimedTimer();
   }
 
   document.getElementById('watchAdBtn').addEventListener('click', function () {
@@ -2240,6 +2342,7 @@
     checkGameOver();
     updateZenTimerDisplay();
     if (gameMode === 'zen') startZenTimer();
+    if (gameMode === 'timed') startTimedTimer();
     applyLevelTheme();
     setTimeout(layout, 120);
     setTimeout(layout, 500);
