@@ -432,8 +432,8 @@
 </div>
 
 <div class="drag-layer" id="dragLayer"></div>
-<input type="checkbox" switch id="iosHapticSwitch" style="position:absolute;left:-9999px;top:-9999px;opacity:0;pointer-events:none;" aria-hidden="true">
-<label for="iosHapticSwitch" id="iosHapticLabel" style="position:absolute;left:-9999px;top:-9999px;width:1px;height:1px;overflow:hidden;" aria-hidden="true"></label>
+<input type="checkbox" switch id="iosHapticSwitch" style="position:fixed;top:0;left:0;width:1px;height:1px;opacity:0.01;z-index:-1;" aria-hidden="true">
+<label for="iosHapticSwitch" id="iosHapticLabel" style="position:fixed;top:0;left:0;width:1px;height:1px;opacity:0.01;z-index:-1;" aria-hidden="true">.</label>
 
 <div class="overlay" id="overlay">
   <div class="card">
@@ -605,14 +605,32 @@
   var musicTimer = null;
 
   function initAudio() {
-    if (audioCtx) return;
-    try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
-    if (!audioCtx) return;
-    musicGain = audioCtx.createGain();
-    musicGain.gain.value = (settings.musicOn && !masterMuted) ? settings.musicVol * 0.8 : 0;
-    musicGain.connect(audioCtx.destination);
-    updateMusicGain();
+    if (!audioCtx) {
+      try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+      if (!audioCtx) return;
+      musicGain = audioCtx.createGain();
+      musicGain.gain.value = (settings.musicOn && !masterMuted) ? settings.musicVol * 0.8 : 0;
+      musicGain.connect(audioCtx.destination);
+      updateMusicGain();
+    }
+    if (audioCtx.state === 'suspended') {
+      try { audioCtx.resume(); } catch (e) {}
+    }
   }
+
+  function ensureAudioActive() {
+    if (audioCtx && audioCtx.state === 'suspended') {
+      try { audioCtx.resume(); } catch (e) {}
+    }
+  }
+  document.addEventListener('pointerdown', ensureAudioActive, { capture: true, passive: true });
+  document.addEventListener('touchstart', ensureAudioActive, { capture: true, passive: true });
+  document.addEventListener('click', ensureAudioActive, { capture: true });
+  document.addEventListener('keydown', ensureAudioActive, { capture: true });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) ensureAudioActive();
+  });
+  window.addEventListener('focus', ensureAudioActive);
 
   function ensureMusic() {
     if (!audioCtx || musicScheduled) return;
@@ -803,21 +821,19 @@
 
   function haptic(pattern) {
     if (!settings.hapticsOn) return;
+    ensureAudioActive();
 
-    // Try standard Vibration API first (Android)
+    // Standard Vibration API (Android)
     if (navigator.vibrate) {
       try { navigator.vibrate(pattern); } catch (e) {}
       return;
     }
 
-    // Fallback: iOS Taptic Engine hack via hidden switch
+    // iOS Taptic Engine hack via hidden switch (iOS 17.4–26.4)
+    var input = document.getElementById('iosHapticSwitch');
     var label = document.getElementById('iosHapticLabel');
-    if (label) {
-      try {
-        // best-effort: programmatic click may still work on iOS 17.4–26.4
-        label.click();
-      } catch (e) {}
-    }
+    try { if (input) input.click(); } catch (e) {}
+    try { if (label) label.click(); } catch (e) {}
   }
 
   function pickShape() {
