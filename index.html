@@ -280,6 +280,18 @@
     transition:transform .12s;
   }
   .btn:active{transform:scale(.97);}
+  .haptic-layer{
+    display:block;
+    -webkit-tap-highlight-color:transparent;
+    -webkit-touch-callout:none;
+    -webkit-user-select:none;user-select:none;
+    -webkit-user-drag:none;
+    touch-action:manipulation;
+  }
+  .hidden-switch{
+    position:absolute;top:0;left:0;width:1px;height:1px;
+    opacity:0.01;z-index:-1;
+  }
   .btn-ad{
     background:linear-gradient(180deg,#ffe066,#ff8a00);
     box-shadow:0 10px 24px rgba(255,138,0,.4),inset 0 2px 0 rgba(255,255,255,.6);
@@ -395,6 +407,8 @@
 </head>
 <body>
 
+<label class="haptic-layer">
+<input type="checkbox" switch id="iosHapticSwitch" class="hidden-switch" aria-hidden="true">
 <div class="app">
   <header>
     <div class="score-box">
@@ -430,10 +444,10 @@
     </div>
   </div>
 </div>
+</label>
 
 <div class="drag-layer" id="dragLayer"></div>
-<input type="checkbox" switch id="iosHapticSwitch" style="position:fixed;top:0;left:0;width:1px;height:1px;opacity:0.01;z-index:-1;" aria-hidden="true">
-<label for="iosHapticSwitch" id="iosHapticLabel" style="position:fixed;top:0;left:0;width:1px;height:1px;opacity:0.01;z-index:-1;" aria-hidden="true">.</label>
+
 
 <div class="overlay" id="overlay">
   <div class="card">
@@ -822,18 +836,11 @@
   function haptic(pattern) {
     if (!settings.hapticsOn) return;
     ensureAudioActive();
-
-    // Standard Vibration API (Android)
+    // iOS: haptic fires automatically via the wrapping label tap.
+    // Android: use standard Vibration API.
     if (navigator.vibrate) {
       try { navigator.vibrate(pattern); } catch (e) {}
-      return;
     }
-
-    // iOS Taptic Engine hack via hidden switch (iOS 17.4–26.4)
-    var input = document.getElementById('iosHapticSwitch');
-    var label = document.getElementById('iosHapticLabel');
-    try { if (input) input.click(); } catch (e) {}
-    try { if (label) label.click(); } catch (e) {}
   }
 
   function pickShape() {
@@ -1685,6 +1692,7 @@
   });
   window.addEventListener('orientationchange', function () { setTimeout(layout, 220); });
   document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+  document.addEventListener('dragstart', function (e) { e.preventDefault(); });
   document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
   if ('speechSynthesis' in window) {
