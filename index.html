@@ -345,6 +345,11 @@
     transform:translateY(12px) scale(.96);transition:transform .3s cubic-bezier(.3,1.5,.5,1);
   }
   .settings-overlay.show .settings-card{transform:translateY(0) scale(1);}
+  .setting-row.disabled{opacity:.4;}
+  .setting-row.disabled .setting-label{color:#666;}
+  .switch.disabled .switch-slider{cursor:not-allowed;background:rgba(255,255,255,.08);}
+  .switch.disabled input:checked + .switch-slider{background:rgba(255,255,255,.08);}
+  .switch.disabled input:checked + .switch-slider::after{transform:translateX(0);}
   .settings-title{
     text-align:center;font-size:18px;font-weight:900;letter-spacing:.1em;margin-bottom:14px;
     background:linear-gradient(180deg,#fff,#8fa8ff);
@@ -427,6 +432,8 @@
 </div>
 
 <div class="drag-layer" id="dragLayer"></div>
+<input type="checkbox" switch id="iosHapticSwitch" style="position:absolute;left:-9999px;top:-9999px;opacity:0;pointer-events:none;" aria-hidden="true">
+<label for="iosHapticSwitch" id="iosHapticLabel" style="position:absolute;left:-9999px;top:-9999px;width:1px;height:1px;overflow:hidden;" aria-hidden="true"></label>
 
 <div class="overlay" id="overlay">
   <div class="card">
@@ -478,9 +485,9 @@
       <label class="switch"><input type="checkbox" id="speechToggle"><span class="switch-slider"></span></label>
     </div>
 
-    <div class="setting-row no-border">
-      <span class="setting-label">HAPTICS (VIBRATE)</span>
-      <label class="switch"><input type="checkbox" id="hapticsToggle"><span class="switch-slider"></span></label>
+    <div class="setting-row no-border" id="hapticsRow">
+      <span class="setting-label" id="hapticsLabel">HAPTICS (VIBRATE)</span>
+      <label class="switch" id="hapticsSwitchWrap"><input type="checkbox" id="hapticsToggle"><span class="switch-slider"></span></label>
     </div>
 
     <button class="btn" id="closeSettingsBtn">DONE</button>
@@ -796,7 +803,21 @@
 
   function haptic(pattern) {
     if (!settings.hapticsOn) return;
-    if (navigator.vibrate) { try { navigator.vibrate(pattern); } catch (e) {} }
+
+    // Try standard Vibration API first (Android)
+    if (navigator.vibrate) {
+      try { navigator.vibrate(pattern); } catch (e) {}
+      return;
+    }
+
+    // Fallback: iOS Taptic Engine hack via hidden switch
+    var label = document.getElementById('iosHapticLabel');
+    if (label) {
+      try {
+        // best-effort: programmatic click may still work on iOS 17.4–26.4
+        label.click();
+      } catch (e) {}
+    }
   }
 
   function pickShape() {
@@ -1428,7 +1449,8 @@
     sfxToggle.checked = settings.sfxOn;
     musicToggle.checked = settings.musicOn;
     speechToggle.checked = settings.speechOn;
-    hapticsToggle.checked = settings.hapticsOn;
+    var hapticsOK = (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') || ('switch' in document.createElement('input'));
+    hapticsToggle.checked = hapticsOK ? settings.hapticsOn : false;
     sfxVol.value = Math.round(settings.sfxVol * 100);
     musicVol.value = Math.round(settings.musicVol * 100);
   }
@@ -1442,6 +1464,23 @@
     settings.hapticsOn = hapticsToggle.checked; saveSettings();
     if (settings.hapticsOn) haptic(20);
   });
+
+  // Detect haptic capability and gray out toggle if unsupported
+  var hapticsSupported = (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') || ('switch' in document.createElement('input'));
+  if (!hapticsSupported) {
+    var hRow = document.getElementById('hapticsRow');
+    var hLabel = document.getElementById('hapticsLabel');
+    var hWrap = document.getElementById('hapticsSwitchWrap');
+    if (hRow) hRow.classList.add('disabled');
+    if (hWrap) hWrap.classList.add('disabled');
+    if (hLabel) hLabel.textContent = 'HAPTICS (NOT SUPPORTED ON THIS DEVICE)';
+    if (hapticsToggle) {
+      hapticsToggle.checked = false;
+      hapticsToggle.disabled = true;
+      settings.hapticsOn = false;
+      saveSettings();
+    }
+  }
   sfxVol.addEventListener('input', function () { settings.sfxVol = parseInt(sfxVol.value, 10) / 100; saveSettings(); });
   musicVol.addEventListener('input', function () {
     settings.musicVol = parseInt(musicVol.value, 10) / 100; saveSettings(); updateMusicGain();
