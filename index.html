@@ -740,6 +740,28 @@
     }
   }
 
+  var _audioUnlocked = false;
+  function unlockAudioOnce() {
+    if (_audioUnlocked) return;
+    try {
+      initAudio();
+      if (audioCtx) {
+        var _buf = audioCtx.createBuffer(1, 1, 22050);
+        var _src = audioCtx.createBufferSource();
+        _src.buffer = _buf;
+        _src.connect(audioCtx.destination);
+        _src.start(0);
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        _audioUnlocked = true;
+      }
+    } catch (e) {}
+  }
+  document.addEventListener('touchstart', unlockAudioOnce, { passive: true });
+  document.addEventListener('touchend', unlockAudioOnce, { passive: true });
+  document.addEventListener('click', unlockAudioOnce);
+  document.addEventListener('pointerdown', unlockAudioOnce, { passive: true });
+  document.addEventListener('mousedown', unlockAudioOnce);
+
   function ensureAudioActive() {
     if (!audioCtx) { try { initAudio(); } catch (e) {} }
     if (audioCtx && audioCtx.state === 'suspended') {
