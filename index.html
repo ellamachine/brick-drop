@@ -686,6 +686,8 @@
   var zenTimerId = null;
   var ZEN_AD_INTERVAL = 600;
   var adPurpose = 'continue';
+  var level = 1;
+  var linesThisLevel = 0;
   var timeLeft = 0;
   var timedInterval = null;
   var continuesLeft = 5;
@@ -946,29 +948,33 @@
   }
 
   function pickShape() {
-    var scoreFactor = Math.min(1, score / 1500);
-    var weights = [];
-    var total = 0;
+    var factor, maxCells;
+    if (gameMode === 'classic') {
+      factor = levelDifficultyFactor(level);
+      maxCells = maxCellsForLevel(level);
+    } else {
+      factor = Math.min(1, score / 1500);
+      maxCells = 9;
+    }
+    var candidates = [], total = 0;
     for (var i = 0; i < SHAPES.length; i++) {
       var sh = SHAPES[i];
+      if (sh.cells.length > maxCells) continue;
       var effective;
-      if (sh.cells.length <= 2) {
-        effective = sh.weight * (1 - scoreFactor * 0.85);
-      } else if (sh.cells.length >= 5) {
-        effective = sh.weight * (1 + scoreFactor * 2.0);
-      } else {
-        effective = sh.weight * (1 + scoreFactor * 0.3);
-      }
+      if (sh.cells.length <= 2) effective = sh.weight * (1 - factor * 0.85);
+      else if (sh.cells.length >= 5) effective = sh.weight * (1 + factor * 2.0);
+      else effective = sh.weight * (1 + factor * 0.3);
       if (effective < 0.05) effective = 0.05;
-      weights.push(effective);
+      candidates.push({ sh: sh, w: effective });
       total += effective;
     }
+    if (candidates.length === 0) return SHAPES[0];
     var r = Math.random() * total;
-    for (var j = 0; j < weights.length; j++) {
-      r -= weights[j];
-      if (r <= 0) return SHAPES[j];
+    for (var j = 0; j < candidates.length; j++) {
+      r -= candidates[j].w;
+      if (r <= 0) return candidates[j].sh;
     }
-    return SHAPES[0];
+    return candidates[0].sh;
   }
 
   function randPiece() {
@@ -1112,7 +1118,8 @@
   function saveState() {
     try {
       localStorage.setItem('brickdrop.state.' + gameMode, JSON.stringify({
-        board: board, tray: tray, hold: hold, score: score, combo: combo, continuesLeft: continuesLeft
+        board: board, tray: tray, hold: hold, score: score, combo: combo,
+        continuesLeft: continuesLeft, level: level, linesThisLevel: linesThisLevel
       }));
     } catch (e) {}
   }
@@ -1129,6 +1136,8 @@
       score = s.score || 0;
       combo = s.combo || 0;
       continuesLeft = (s.continuesLeft !== undefined) ? s.continuesLeft : 5;
+      level = (s.level !== undefined) ? s.level : 1;
+      linesThisLevel = (s.linesThisLevel !== undefined) ? s.linesThisLevel : 0;
       return true;
     } catch (e) { return false; }
   }
@@ -1450,6 +1459,7 @@
       lines.rows.forEach(function (r) { for (var c = 0; c < N; c++) indices.add(r * N + c); });
       lines.cols.forEach(function (c) { for (var r = 0; r < N; r++) indices.add(r * N + c); });
       var idxArr = Array.from(indices);
+      if (gameMode === 'classic') linesThisLevel += cleared;
       flashCells(idxArr);
 
       // Golden bonus
@@ -1507,6 +1517,7 @@
       animateClear(lines, idxArr, function () {
         animating = false;
         finishTurn();
+        if (gameMode === 'classic') checkLevelUp();
       });
     } else {
       combo = 0;
@@ -1591,6 +1602,54 @@
     newTray();
     renderTray();
     saveState();
+  }
+
+  function linesRequiredForLevel(lv) {
+    if (lv === 1) return 5;
+    if (lv === 2) return 6;
+    if (lv === 3) return 7;
+    if (lv === 4) return 8;
+    if (lv <= 8) return 10;
+    if (lv <= 12) return 12;
+    return 15 + (lv - 12) * 2;
+  }
+
+  function maxCellsForLevel(lv) {
+    if (lv <= 3) return 4;
+    if (lv <= 6) return 6;
+    return 9;
+  }
+
+  function levelDifficultyFactor(lv) {
+    if (lv <= 3) return 0;
+    if (lv <= 6) return (lv - 3) * 0.2;
+    if (lv <= 10) return 0.6 + (lv - 6) * 0.1;
+    return 1.0;
+  }
+
+  function checkLevelUp() {
+    if (gameMode !== 'classic') return;
+    if (linesThisLevel < linesRequiredForLevel(level)) return;
+    triggerLevelUp();
+  }
+
+  function triggerLevelUp() {
+    animating = true;
+    level++;
+    linesThisLevel = 0;
+    sfx.excellent(3);
+    haptic([30, 50, 30, 50, 100]);
+    showCallout('LEVEL ' + level + '!', 'epic');
+    speak('Level ' + level);
+    setTimeout(function () {
+      board = Array.from({ length: N }, function () { return new Array(N).fill(null); });
+      renderBoard();
+      newTray();
+      renderTray();
+      renderHold();
+      saveState();
+      animating = false;
+    }, 800);
   }
 
   function checkGameOver() {
