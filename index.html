@@ -708,6 +708,29 @@
     50%{box-shadow:inset 0 3px 0 rgba(255,255,255,.6),0 4px 16px rgba(0,0,0,.5),0 0 40px rgba(255,216,74,.9);}
   }
   .splash-brick.settled{animation:brickSettleGlow .8s ease-out;}
+  .level-mats{
+    display:flex;gap:2px;justify-content:center;align-items:center;
+    margin-top:2px;flex-wrap:wrap;
+  }
+  .mat-dot{
+    width:5px;height:5px;border-radius:1px;
+    box-shadow:0 1px 2px rgba(0,0,0,.4);
+  }
+  .mat-dot.mat-wood{background:#b07a3e;}
+  .mat-dot.mat-grass{background:#3c9e2a;}
+  .mat-dot.mat-glass{background:#7dd3fc;}
+  .mat-dot.mat-metal{background:#a0aec0;}
+  .mat-dot.mat-flowers{background:#ff9ec7;}
+  .mat-dot.mat-jelly{background:#c4b5fd;}
+  .mat-dot.mat-bread{background:#d4a35a;}
+  .mat-dot.mat-lava{background:#ff5a1a;}
+  .mat-dot.mat-marble{background:#e8dcc0;}
+  .mat-dot.mat-candy{background:#ff6eb4;}
+  .mat-dot.mat-gem{background:#28b6f0;}
+  .mat-dot.mat-stone{background:#7a746a;}
+  .mat-dot-more{
+    font-size:7px;font-weight:900;color:#8b94c9;margin-left:2px;
+  }
 </style>
 </head>
 <body>
@@ -1622,13 +1645,46 @@
     return candidates[0].sh;
   }
 
+  var LEVEL_MATERIAL_TIERS = [
+    { maxLevel: 2,  materials: ['wood', 'candy'] },
+    { maxLevel: 4,  materials: ['wood', 'candy', 'flowers'] },
+    { maxLevel: 6,  materials: ['wood', 'candy', 'flowers', 'marble'] },
+    { maxLevel: 9,  materials: ['wood', 'candy', 'flowers', 'marble', 'grass', 'glass'] },
+    { maxLevel: 12, materials: ['wood', 'candy', 'flowers', 'marble', 'grass', 'glass', 'metal', 'bread'] },
+    { maxLevel: 16, materials: ['wood', 'candy', 'flowers', 'marble', 'grass', 'glass', 'metal', 'bread', 'jelly', 'gem'] },
+    { maxLevel: 999, materials: MATERIALS.slice() }
+  ];
+
+  function getMaterialsForLevel(lv) {
+    for (var i = 0; i < LEVEL_MATERIAL_TIERS.length; i++) {
+      if (lv <= LEVEL_MATERIAL_TIERS[i].maxLevel) {
+        return LEVEL_MATERIAL_TIERS[i].materials;
+      }
+    }
+    return MATERIALS;
+  }
+
+  function getMaterialsForMode() {
+    if (gameMode === 'classic' || gameMode === 'daily') {
+      return getMaterialsForLevel(level);
+    }
+    if (gameMode === 'zen') {
+      return ['wood', 'candy', 'flowers', 'marble', 'grass', 'glass'];
+    }
+    if (gameMode === 'timed') {
+      return ['lava', 'gem', 'metal', 'candy'];
+    }
+    return MATERIALS;
+  }
+
   function randPiece() {
     var sh = pickShape();
     var mat;
     if (rng() < 0.12) {
       mat = 'golden';
     } else {
-      mat = MATERIALS[Math.floor(rng() * MATERIALS.length)];
+      var pool = getMaterialsForMode();
+      mat = pool[Math.floor(rng() * pool.length)];
     }
     return { cells: sh.cells, w: sh.w, h: sh.h, material: mat };
   }
@@ -1877,6 +1933,21 @@
     r.style.height = size + 'px';
     dragLayer.appendChild(r);
     setTimeout(function () { r.remove(); }, 1900);
+  }
+
+  var _lastShownMaterialCount = -1;
+  function maybeShowMaterialUnlock() {
+    if (gameMode !== 'classic') return;
+    var mats = getMaterialsForLevel(level);
+    if (mats.length > _lastShownMaterialCount && _lastShownMaterialCount > 0) {
+      var names = mats.slice(-2).map(function(m) {
+        return m.charAt(0).toUpperCase() + m.slice(1);
+      }).join(' + ');
+      setTimeout(function() {
+        showCallout('NEW: ' + names.toUpperCase(), 'combo');
+      }, 1800);
+    }
+    _lastShownMaterialCount = mats.length;
   }
 
   function showCallout(text, kind) {
@@ -2340,8 +2411,15 @@
       }
       if (statusClass) tile.classList.add(statusClass);
       if (i === level && !completedLevels[i]) tile.classList.add('current');
+      var mats = getMaterialsForLevel(i);
+      var dots = '';
+      for (var m = 0; m < Math.min(mats.length, 6); m++) {
+        dots += '<span class="mat-dot mat-' + mats[m] + '"></span>';
+      }
+      if (mats.length > 6) dots += '<span class="mat-dot-more">+' + (mats.length - 6) + '</span>';
       tile.innerHTML = '<div class="level-num">' + i + '</div>' +
                        '<div class="level-stars">' + stars + '</div>' +
+                       '<div class="level-mats">' + dots + '</div>' +
                        '<div class="level-status">' + statusIcon + '</div>';
       (function(lv) {
         tile.addEventListener('click', function() { handleLevelTap(lv); });
@@ -2524,6 +2602,7 @@
       applyLevelTheme();
       saveState();
       if (wasNewProgress) showCallout('LEVEL ' + level, 'combo');
+      maybeShowMaterialUnlock();
       animating = false;
     }, 1500);
   }
