@@ -651,7 +651,7 @@
     background:linear-gradient(180deg,#fff 0%,#ffe066 55%,#ff8a00 100%);
     -webkit-background-clip:text;background-clip:text;color:transparent;
     filter:drop-shadow(0 0 24px rgba(255,180,60,.7));
-    animation:splashTitleIn .9s .4s cubic-bezier(.3,1.5,.5,1) forwards;
+    animation:splashTitleIn .9s 4.5s cubic-bezier(.3,1.5,.5,1) forwards;
     opacity:0;transform:translateY(24px);
     margin:0;position:relative;z-index:1;font-family:inherit;
   }
@@ -660,7 +660,7 @@
   }
   .splash-tagline{
     font-size:12px;letter-spacing:.4em;color:#8b94c9;font-weight:800;
-    animation:splashTitleIn .9s .7s cubic-bezier(.3,1.5,.5,1) forwards;
+    animation:splashTitleIn .9s 4.8s cubic-bezier(.3,1.5,.5,1) forwards;
     opacity:0;transform:translateY(24px);
     margin:0;position:relative;z-index:1;
   }
@@ -670,7 +670,7 @@
     font-family:inherit;font-size:16px;font-weight:900;letter-spacing:.18em;
     cursor:pointer;position:relative;z-index:1;
     box-shadow:0 12px 30px rgba(79,184,240,.5),inset 0 2px 0 rgba(255,255,255,.6);
-    animation:splashBtnIn .7s 1s cubic-bezier(.3,1.5,.5,1) forwards, splashBtnPulse 2s 1.7s ease-in-out infinite;
+    animation:splashBtnIn .7s 5.1s cubic-bezier(.3,1.5,.5,1) forwards, splashBtnPulse 2s 5.7s ease-in-out infinite;
     opacity:0;
   }
   @keyframes splashBtnIn{to{opacity:1;}}
@@ -680,6 +680,34 @@
   }
   .splash-btn:active{transform:scale(.95)!important;}
 
+  .splash-stage{
+    position:relative;width:180px;height:180px;margin-bottom:4px;z-index:1;
+  }
+  .splash-brick{
+    position:absolute;width:72px;height:72px;border-radius:16px;
+    left:50%;top:50%;margin-left:-36px;margin-top:-36px;
+    opacity:0;
+    transform:translate(var(--startX),var(--startY)) rotate(var(--startRot)) scale(0.5);
+    animation:brickFly 4.5s cubic-bezier(.34,1.56,.64,1) forwards;
+    box-shadow:inset 0 3px 0 rgba(255,255,255,.4),0 4px 16px rgba(0,0,0,.5);
+    border:2px solid rgba(255,255,255,.15);
+  }
+  .brick-1{--startX:-90px;--startY:-120px;--startRot:-35deg;--endX:-40px;--endY:-40px;background:linear-gradient(180deg,#ff6b6b,#c92a2a);animation-delay:0s;}
+  .brick-2{--startX:90px;--startY:-120px;--startRot:55deg;--endX:40px;--endY:-40px;background:linear-gradient(180deg,#ffd43b,#e67700);animation-delay:0.08s;}
+  .brick-3{--startX:-90px;--startY:120px;--startRot:-75deg;--endX:-40px;--endY:40px;background:linear-gradient(180deg,#4dabf7,#1971c2);animation-delay:0.16s;}
+  .brick-4{--startX:90px;--startY:120px;--startRot:95deg;--endX:40px;--endY:40px;background:linear-gradient(180deg,#38d9a9,#087f5b);animation-delay:0.24s;}
+  @keyframes brickFly{
+    0%{opacity:0;transform:translate(var(--startX),var(--startY)) rotate(var(--startRot)) scale(0.5);}
+    15%{opacity:1;transform:translate(var(--startX),var(--startY)) rotate(calc(var(--startRot) + 60deg)) scale(1);}
+    60%{opacity:1;transform:translate(var(--startX),var(--startY)) rotate(calc(var(--startRot) + 360deg)) scale(1);}
+    85%{opacity:1;transform:translate(var(--endX),var(--endY)) rotate(0deg) scale(1.15);}
+    100%{opacity:1;transform:translate(var(--endX),var(--endY)) rotate(0deg) scale(1);}
+  }
+  @keyframes brickSettleGlow{
+    0%,100%{box-shadow:inset 0 3px 0 rgba(255,255,255,.4),0 4px 16px rgba(0,0,0,.5);}
+    50%{box-shadow:inset 0 3px 0 rgba(255,255,255,.6),0 4px 16px rgba(0,0,0,.5),0 0 40px rgba(255,216,74,.9);}
+  }
+  .splash-brick.settled{animation:brickSettleGlow .8s ease-out;}
 </style>
 </head>
 <body>
@@ -687,9 +715,14 @@
 <label class="haptic-layer">
 <input type="checkbox" switch id="iosHapticSwitch" class="hidden-switch" aria-hidden="true">
 <div id="splashScreen">
-  <img src="icon-192.png" class="splash-icon" alt="Brick Drop">
+  <div class="splash-stage">
+    <div class="splash-brick brick-1"></div>
+    <div class="splash-brick brick-2"></div>
+    <div class="splash-brick brick-3"></div>
+    <div class="splash-brick brick-4"></div>
+  </div>
   <h1 class="splash-title">BRICK DROP</h1>
-  <p class="splash-tagline">DROP \u00b7 CLEAR \u00b7 SCORE</p>
+  <p class="splash-tagline">DROP &middot; CLEAR &middot; SCORE</p>
   <button class="splash-btn" id="splashPlayBtn">TAP TO PLAY</button>
 </div>
 
@@ -3312,6 +3345,30 @@
     setTimeout(function () { showTutorialStep(0); }, 300);
   }
 
+  var _splashChimeTimeouts = [];
+  function splashChimeNote(freq) {
+    if (!audioCtx) return;
+    try {
+      var t0 = audioCtx.currentTime;
+      var o = audioCtx.createOscillator();
+      var g = audioCtx.createGain();
+      o.type = 'sine';
+      o.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(0.14, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.55);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(t0); o.stop(t0 + 0.58);
+    } catch (e) {}
+  }
+  function cancelSplashChime() {
+    for (var i = 0; i < _splashChimeTimeouts.length; i++) clearTimeout(_splashChimeTimeouts[i]);
+    _splashChimeTimeouts = [];
+  }
+  function scheduleSplashChime(delay, fn) {
+    _splashChimeTimeouts.push(setTimeout(fn, delay));
+  }
+
   function boot() {
     loadLevelProgress();
     var _splashEl = document.getElementById('splashScreen');
@@ -3322,8 +3379,10 @@
         if (_splashEl.classList.contains('hidden')) return;
         _splashEl.classList.add('hidden');
         try { sessionStorage.setItem('brickdrop.splashSeen', '1'); } catch(e) {}
+        cancelSplashChime();
         try { if (typeof unlockAudioOnce === 'function') unlockAudioOnce(); } catch(e) {}
         try { if (typeof initAudio === 'function') initAudio(); } catch(e) {}
+        try { if (typeof sfx !== 'undefined' && sfx.start) sfx.start(); } catch(e) {}
         setTimeout(function() {
           if (_splashEl.parentNode) _splashEl.remove();
           setTimeout(maybeStartTutorial, 400);
@@ -3331,6 +3390,22 @@
       };
       _splashEl.addEventListener('click', _dismissSplash);
       _splashEl.addEventListener('touchstart', _dismissSplash, {passive: true});
+      try { initAudio(); } catch(e) {}
+      setTimeout(function(){ try { if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume(); } catch(e){} }, 150);
+      scheduleSplashChime(2700, function(){ splashChimeNote(523.25); });
+      scheduleSplashChime(2850, function(){ splashChimeNote(659.25); });
+      scheduleSplashChime(3000, function(){ splashChimeNote(783.99); });
+      scheduleSplashChime(3150, function(){ splashChimeNote(1046.50); });
+      scheduleSplashChime(3400, function(){
+        splashChimeNote(523.25);
+        splashChimeNote(659.25);
+        splashChimeNote(783.99);
+        splashChimeNote(1046.50);
+      });
+      setTimeout(function(){
+        var bricks = _splashEl.querySelectorAll('.splash-brick');
+        for (var i = 0; i < bricks.length; i++) bricks[i].classList.add('settled');
+      }, 3450);
     } else {
       if (_splashEl) _splashEl.remove();
       setTimeout(maybeStartTutorial, 900);
