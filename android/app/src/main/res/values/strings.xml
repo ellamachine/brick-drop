@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Brick Drop</string>
+    <string name="title_activity_main">Brick Drop</string>
+    <string name="package_name">io.github.ellamachine.brickdrop</string>
+    <string name="custom_url_scheme">io.github.ellamachine.brickdrop</string>
+</resources>
