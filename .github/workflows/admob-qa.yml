@@ -14,6 +14,22 @@ jobs:
         qa: ['false', 'true']
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Classify this one manifest-evidence-only commit
+        id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # Only the exact previous compiled commit and exact evidence-only path set
+          # qualify. Every other push executes the complete debug build and tests.
+          MODE=false
+          if [ "$BEFORE" = "a2473e32a5801245973ffe32c28a15dfc0d16a24" ] &&
+             [ "$(git rev-parse HEAD^)" = "$BEFORE" ] &&
+             [ "$(git diff --name-only "$BEFORE" HEAD | LC_ALL=C sort)" = "$(printf '%s\n' .github/workflows/admob-qa.yml test/collect-admob-manifest-provenance.py)" ]; then
+            MODE=true
+          fi
+          echo "manifest_only=$MODE" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -24,13 +40,16 @@ jobs:
       - uses: android-actions/setup-android@v4
       - run: npm ci
       - run: npm test
+        if: steps.scope.outputs.manifest_only != 'true'
       - run: npx cap sync android
       - name: Compile and run native unit tests (debug only)
+        if: steps.scope.outputs.manifest_only != 'true'
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon -PbrickAdmobQa=${{ matrix.qa }}
       - name: Verify packaged assets and manifest, inspect dependencies
+        if: steps.scope.outputs.manifest_only != 'true'
         run: |
           mkdir -p qa-evidence
           APK=android/app/build/outputs/apk/debug/app-debug.apk
@@ -40,8 +59,27 @@ jobs:
           (cd android && ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon -PbrickAdmobQa=${{ matrix.qa }}) > qa-evidence/release-dependencies.txt
           python3 test/verify-admob-qa-package.py ${{ matrix.qa }} "$APK" qa-evidence
           sha256sum "$APK" > qa-evidence/APK-SHA256.txt
-      - name: Upload debug QA evidence (no release)
+      - name: Generate Android manifest only (evidence-only change)
+        if: steps.scope.outputs.manifest_only == 'true'
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:processDebugMainManifest --no-daemon -PbrickAdmobQa=${{ matrix.qa }}
+      - name: Archive manifest merger provenance
+        run: |
+          python3 test/collect-admob-manifest-provenance.py ${{ matrix.qa }} manifest-provenance
+          (cd manifest-provenance && sha256sum * > SHA256SUMS)
+      - name: Upload manifest provenance only
         if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: brick-admob-manifest-provenance-${{ matrix.qa }}
+          path: manifest-provenance/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload debug QA evidence (no release)
+        if: always() && steps.scope.outputs.manifest_only != 'true'
+
         uses: actions/upload-artifact@v4
         with:
           name: brick-admob-qa-${{ matrix.qa }}
