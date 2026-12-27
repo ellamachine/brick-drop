@@ -1,0 +1,49 @@
+"""Assertions on actual packaged build; no network, no ad requests."""
+import pathlib
+import sys
+import xml.etree.ElementTree as ET
+import zipfile
+
+qa = sys.argv[1] == "true"
+assert sys.argv[1] in {"true", "false"}
+apk = pathlib.Path(sys.argv[2])
+evidence = pathlib.Path(sys.argv[3])
+root = ET.parse(evidence / "manifest.xml").getroot()
+android = "{http://schemas.android.com/apk/res/android}"
+application = root.find("application")
+assert application is not None
+assert root.get("package") == "io.github.ellamachine.brickdrop" + (".admobqa" if qa else "")
+metadata = {m.get(android + "name"): m.get(android + "value") for m in application.findall("meta-data")}
+permissions = {p.get(android + "name") for p in root.findall("uses-permission")}
+for p in ("com.google.android.gms.permission.AD_ID", "android.permission.ACCESS_COARSE_LOCATION", "android.permission.ACCESS_FINE_LOCATION"):
+    assert p not in permissions, p
+app_id = metadata.get("com.google.android.gms.ads.APPLICATION_ID")
+if qa:
+    assert app_id == "ca-app-pub-3940256099942544~3347511713", app_id
+    assert application.get(android + "allowBackup") == "false"
+    assert application.get(android + "label") == "Brick Drop (TEST ADS)"
+else:
+    assert app_id is None
+    assert not any("ads" in (p.get(android + "name") or "").lower() for p in application.findall("provider"))
+deps = ["com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk", "com.google.android.ump:user-messaging-platform"]
+debug = (evidence / "debug-dependencies.txt").read_text()
+release = (evidence / "release-dependencies.txt").read_text()
+for dep in deps:
+    assert (dep in debug) == qa, dep
+    assert dep not in release, dep
+    assert not any(dep in line and "FAILED" in line for line in debug.splitlines()), dep
+with zipfile.ZipFile(apk) as package:
+    for f in ("index.html", "sw.js", "manifest.webmanifest"):
+        expected = pathlib.Path("www", f).read_bytes()
+        assert package.read("assets/public/" + f) == expected, f
+suite = pathlib.Path("android/app/build/test-results/testDebugUnitTest/TEST-io.github.ellamachine.brickdrop.BrickRewardAttemptTest.xml")
+tests = ET.parse(suite).getroot()
+assert int(tests.get("tests", "0")) == 6, tests.attrib
+assert all(int(tests.get(k, "0")) == 0 for k in ("failures", "errors", "skipped")), tests.attrib
+providers = [p.get(android + "name") for p in application.findall("provider")]
+(evidence / "package-check.txt").write_text(
+    f"PASS: debug QA={qa}, package={root.get('package')}, six native lifecycle tests, exact assets, permission and dependency gates.\n"
+    f"Providers for manual startup/manifest review: {providers}\n"
+    "No runtime AdMob or UMP requests were tested. This is not device acceptance.\n"
+)
+print((evidence / "package-check.txt").read_text())

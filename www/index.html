@@ -1082,18 +1082,9 @@
     <div class="score-delta" id="scoreDelta"></div>
     <div class="final-row"><span>BEST</span><b id="finalBest">0</b></div>
     <div class="gameover-msg" id="gameoverMsg"></div>
-    <button class="btn btn-ad" id="watchAdBtn">&#9654; WATCH AD FOR A LIFE <span class="continues-count" id="continuesCount">&times;5</span></button>
+    <button class="btn btn-ad" id="watchAdBtn" style="display:none">&#9654; WATCH TEST AD FOR ONE LIFE <span class="continues-count" id="continuesCount">&times;5</span></button>
     <button class="btn btn-danger" id="restartBtn">END GAME</button>
     <button class="btn btn-share" id="shareBtn">&#128228; SHARE SCORE</button>
-  </div>
-</div>
-
-<div class="ad-modal" id="adModal">
-  <div class="ad-content">
-    <div class="ad-label">SIMULATED AD</div>
-    <div class="ad-title">Your ad could be here</div>
-    <div class="ad-countdown" id="adCountdown">5</div>
-    <button class="ad-skip-btn" id="adSkipBtn" disabled>SKIP IN 5</button>
   </div>
 </div>
 
@@ -1191,6 +1182,10 @@
       <label class="switch" id="hapticsSwitchWrap"><input type="checkbox" id="hapticsToggle"><span class="switch-slider"></span></label>
     </div>
 
+    <div class="setting-row" id="adPrivacyRow" style="display:none">
+      <span class="setting-label">TEST AD PRIVACY <span id="adPrivacyState" style="display:block;letter-spacing:.06em;font-size:9px;margin-top:3px">OFF</span></span>
+      <button type="button" class="icon-btn" id="adPrivacyBtn" aria-label="Open test ad privacy settings" style="width:auto;padding:0 10px;font-size:10px;font-weight:900;">OPEN</button>
+    </div>
     <button class="btn" id="closeSettingsBtn">DONE</button>
   </div>
 </div>
@@ -1297,7 +1292,6 @@
   var zenSeconds = 0;
   var zenTimerId = null;
   var ZEN_AD_INTERVAL = 600;
-  var adPurpose = 'continue';
   var dailyRngState = 0;
   var dailyRngLocked = false;
   var dailyAttemptsRemaining = 1;
@@ -1350,7 +1344,6 @@
   var timedInterval = null;
   var continuesLeft = 5;
   var adInProgress = false;
-  var adTimer = null;
 
   var settings = { sfxOn: true, sfxVol: 0.7, musicOn: true, musicVol: 0.35, speechOn: true, voiceVol: 0.75, hapticsOn: true };
   try {
@@ -1383,7 +1376,7 @@
   var musicTension = 'calm';
 
   function audioVisible() {
-    return _audioUnlocked && !document.hidden && audioCtx && audioCtx.state === 'running';
+    return _audioUnlocked && !document.hidden && !adInProgress && audioCtx && audioCtx.state === 'running';
   }
   function initAudio() {
     if (!_audioUnlocked || document.hidden) return;
@@ -1880,7 +1873,7 @@
       desc.textContent = 'One attempt per day. Same puzzle for everyone' + bestStr;
     } else {
       card.classList.add('locked');
-      desc.textContent = 'Played today \u2713 \u00b7 tap for ad unlock' + bestStr;
+      desc.textContent = 'Played today \u2713 \u00b7 next attempt tomorrow' + bestStr;
     }
   }
   function pickShape() {
@@ -3012,6 +3005,7 @@
   }
 
   function restart() {
+    cancelRewardAttempt();
     if (gameMode === 'daily') {
       endDailyRun();
       if (dailyAttemptsRemaining <= 0) {
@@ -3147,7 +3141,6 @@
       if (zenSeconds >= ZEN_AD_INTERVAL) {
         zenSeconds = 0;
         updateZenTimerDisplay();
-        showAdModal('zen');
         return;
       }
       updateZenTimerDisplay();
@@ -3182,7 +3175,6 @@
     if (mode === 'daily') {
       checkDailyReset();
       if (dailyAttemptsRemaining <= 0) {
-        showAdModal('daily-unlock');
         return;
       }
     }
@@ -3191,6 +3183,7 @@
       return;
     }
 
+    cancelRewardAttempt();
     // 1. Save the current mode's board/score to its own slot
     saveState();
 
@@ -3295,6 +3288,7 @@
   settingsBtn.addEventListener('click', function () {
     initAudio();
     syncSettingsUI();
+    refreshRewardStatus();
     settingsOverlay.classList.add('show');
   });
   closeSettingsBtn.addEventListener('click', function () {
@@ -3338,7 +3332,7 @@
       msgClass = '';
       deltaEl.textContent = gap + ' TO GO';
       deltaEl.className = 'score-delta close';
-    } else if (continuesLeft > 0) {
+    } else if (rewardEligible()) {
       msg = '\ud83d\udcaa Don\u2019t give up \u2014 you still have ' + continuesLeft + ' continue' + (continuesLeft === 1 ? '' : 's') + '!';
       deltaEl.textContent = score > 0 ? '' : '';
       deltaEl.className = 'score-delta';
@@ -3370,110 +3364,127 @@
     msgEl.className = 'gameover-msg' + (msgClass ? ' ' + msgClass : '');
   }
 
-  function updateContinuesDisplay() {
+
+  // Native-only bridge. Web and unapproved QA builds intentionally remain ad-free.
+  var rewardAvailable = false;
+  var rewardSetupAvailable = false;
+  var rewardSetupBusy = false;
+  var rewardStatusGeneration = 0;
+  var rewardPending = null;
+  var rewardSerial = 0;
+  function nativeRewardBridge() {
+    var cap = window.Capacitor;
+    if (!cap || typeof cap.isNativePlatform !== 'function' || !cap.isNativePlatform() ||
+        typeof cap.getPlatform !== 'function' || cap.getPlatform() !== 'android') return null;
+    var plugin = cap.Plugins && cap.Plugins.BrickRewardAds;
+    return plugin && typeof plugin.getStatus === 'function' && typeof plugin.requestLife === 'function' ? plugin : null;
+  }
+  function rewardEligible() {
+    return rewardAvailable && gameOver && !campaignComplete && continuesLeft > 0 &&
+      (gameMode === 'classic' || gameMode === 'timed');
+  }
+  function setRewardControls() {
     var btn = document.getElementById('watchAdBtn');
-    var cnt = document.getElementById('continuesCount');
-    if (!btn || !cnt) return;
-    if (continuesLeft > 0) {
-      btn.style.display = '';
-      cnt.textContent = '\u00d7' + continuesLeft;
-    } else {
-      btn.style.display = 'none';
+    if (!btn) return;
+    btn.style.display = rewardEligible() ? '' : 'none';
+    btn.disabled = !!rewardPending;
+    document.getElementById('continuesCount').textContent = '\u00d7' + continuesLeft;
+    var row = document.getElementById('adPrivacyRow');
+    var privacyButton = document.getElementById('adPrivacyBtn');
+    if (row && privacyButton) {
+      row.style.display = rewardSetupAvailable ? '' : 'none';
+      privacyButton.disabled = rewardSetupBusy || !!rewardPending;
+      document.getElementById('adPrivacyState').textContent = rewardAvailable ? 'READY' : 'OFF';
     }
   }
-
-  function showAdModal(purpose) {
-    adPurpose = purpose || 'continue';
-    if (adInProgress) return;
-    if (adPurpose === 'continue' && continuesLeft <= 0) return;
+  function updateContinuesDisplay() { setRewardControls(); }
+  async function refreshRewardStatus() {
+    if (rewardPending || rewardSetupBusy) return;
+    var generation = ++rewardStatusGeneration;
+    rewardAvailable = false;
+    rewardSetupAvailable = false;
+    setRewardControls();
+    var native = nativeRewardBridge();
+    if (!native) return;
+    try {
+      var status = await native.getStatus();
+      if (generation !== rewardStatusGeneration || rewardPending || rewardSetupBusy) return;
+      rewardAvailable = !!(status && status.testOnly === true && status.enabled === true &&
+        status.consentReady === true && status.audienceApproved === true);
+      rewardSetupAvailable = !!(status && status.testOnly === true && status.setupAvailable === true &&
+        typeof native.openPrivacySettings === 'function');
+    } catch (e) {
+      if (generation !== rewardStatusGeneration) return;
+      rewardAvailable = false;
+      rewardSetupAvailable = false;
+    }
+    setRewardControls();
+  }
+  async function openNativeAdPrivacy() {
+    var native = nativeRewardBridge();
+    if (!native || !rewardSetupAvailable || rewardSetupBusy || rewardPending ||
+        typeof native.openPrivacySettings !== 'function') return;
+    ++rewardStatusGeneration;
+    rewardSetupBusy = true;
+    rewardAvailable = false; // no offer while the native age/consent UI is open
     adInProgress = true;
-    initAudio();
-    var modal = document.getElementById('adModal');
-    var countEl = document.getElementById('adCountdown');
-    var skipBtn = document.getElementById('adSkipBtn');
-    var adLabel = modal.querySelector('.ad-label');
-    var adTitle = modal.querySelector('.ad-title');
-    if (adLabel) {
-      if (adPurpose === 'zen') adLabel.textContent = 'SPONSORED BREAK';
-      else if (adPurpose === 'daily-unlock') adLabel.textContent = 'EXTRA ATTEMPT';
-      else adLabel.textContent = 'SIMULATED AD';
-    }
-    if (adTitle) adTitle.textContent = adPurpose === 'zen' ? 'Zen break \u2014 back in a moment' : 'Your ad could be here';
-    var claimText = adPurpose === 'zen' ? 'RESUME' : (adPurpose === 'daily-unlock' ? 'PLAY' : 'CLAIM LIFE');
-    var secs = 5;
-    countEl.textContent = secs;
-    skipBtn.textContent = 'SKIP IN ' + secs;
-    skipBtn.disabled = true;
-    modal.classList.add('show');
-    adTimer = setInterval(function () {
-      secs--;
-      countEl.textContent = Math.max(0, secs);
-      if (secs <= 0) {
-        skipBtn.disabled = false;
-        skipBtn.textContent = claimText;
-        if (adTimer) { clearInterval(adTimer); adTimer = null; }
-      } else {
-        skipBtn.textContent = 'SKIP IN ' + secs;
+    setRewardControls();
+    updateMusicGain();
+    cancelVoice();
+    try {
+      // No JS-supplied age, consent, app ID or ad unit. The native dialog makes the decision.
+      await native.openPrivacySettings();
+    } catch (e) {}
+    rewardSetupBusy = false;
+    adInProgress = false;
+    updateMusicGain();
+    refreshRewardStatus();
+  }
+  document.getElementById('adPrivacyBtn').addEventListener('click', openNativeAdPrivacy);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && !rewardPending && !rewardSetupBusy) refreshRewardStatus();
+  });
+  function cancelRewardAttempt() {
+    var attempt = rewardPending;
+    rewardPending = null;
+    if (attempt) {
+      adInProgress = false;
+      var native = nativeRewardBridge();
+      if (native && typeof native.cancelAttempt === 'function') {
+        try { Promise.resolve(native.cancelAttempt({attemptId:attempt.id})).catch(function () {}); } catch(e) {}
       }
-    }, 1000);
+      updateMusicGain();
+    }
+    setRewardControls();
+  }
+  async function requestRewardedLife() {
+    var native = nativeRewardBridge();
+    if (!native || !rewardEligible() || rewardPending) return;
+    var attempt = { id: 'brick-' + Date.now() + '-' + (++rewardSerial), mode: gameMode,
+      board: board, score: score, remaining: continuesLeft };
+    rewardPending = attempt;
+    adInProgress = true;
+    setRewardControls();
+    updateMusicGain();
+    cancelVoice();
+    var result = null;
+    try { result = await native.requestLife({attemptId: attempt.id, muted: masterMuted}); } catch (e) {}
+    // A late response after restart, mode change or a superseded attempt is ignored.
+    if (rewardPending !== attempt) return;
+    rewardPending = null;
+    adInProgress = false;
+    updateMusicGain();
+    if (result && result.attemptId === attempt.id && result.status === 'earned' &&
+        result.earned === true && rewardEligible() && gameMode === attempt.mode &&
+        board === attempt.board && score === attempt.score && continuesLeft === attempt.remaining) {
+      applyEarnedLife();
+    }
+    setRewardControls();
+    refreshRewardStatus();
   }
 
-  function finishAd() {
-    if (!adInProgress) return;
-    adInProgress = false;
-    if (adTimer) { clearInterval(adTimer); adTimer = null; }
-    document.getElementById('adModal').classList.remove('show');
-
-    if (adPurpose === 'zen') {
-      zenSeconds = 0;
-      updateZenTimerDisplay();
-      adPurpose = 'continue';
-      return;
-    }
-
-    if (adPurpose === 'daily-unlock') {
-      dailyAttemptsRemaining++;
-      saveDailyState();
-      updateDailyCard();
-      adPurpose = 'continue';
-      try { localStorage.removeItem('brickdrop.state.daily'); } catch (e) {}
-      gameMode = 'daily';
-      localStorage.setItem('brickdrop.mode', 'daily');
-      dailyRngLocked = true;
-      dailyRngState = todaySeed();
-      best = getBestFor();
-      level = 1;
-      linesThisLevel = 0;
-      board = Array.from({ length: N }, function () { return new Array(N).fill(null); });
-      tray = [null, null, null];
-      hold = null;
-      score = 0;
-      combo = 0;
-      gameOver = false;
-      animating = false;
-      continuesLeft = 5;
-      overlay.classList.remove('show');
-      comboBadge.classList.remove('show');
-      clearPreview();
-      if (drag) {
-        drag.ghost.remove();
-        if (drag.idx === -1) holdSlot.classList.remove('picked');
-        else traySlots[drag.idx].classList.remove('picked');
-        drag = null;
-      }
-      newTray();
-      renderBoard();
-      renderTray();
-      renderHold();
-      updateHUD(false);
-      updateLevelPill2();
-      applyLevelTheme(level);
-      saveState();
-      modesOverlay.classList.remove('show');
-      layout();
-      return;
-    }
-
+  // This reward is reached only after the one matching native earned result.
+  function applyEarnedLife() {
     continuesLeft--;
     if (gameMode === 'timed') {
       stopTimedTimer();
@@ -3525,14 +3536,7 @@
     if (gameMode === 'timed') startTimedTimer();
   }
 
-  document.getElementById('watchAdBtn').addEventListener('click', function () {
-    showAdModal();
-  });
-  document.getElementById('adSkipBtn').addEventListener('click', function () {
-    var btn = document.getElementById('adSkipBtn');
-    if (btn.disabled) return;
-    finishAd();
-  });
+  document.getElementById('watchAdBtn').addEventListener('click', requestRewardedLife);
 
   function getShareText() {
     var modeLabel;
@@ -3794,6 +3798,7 @@
     updateHUD(false);
     updateContinuesDisplay();
     checkGameOver();
+    refreshRewardStatus();
     updateMusicTension();
     updateZenTimerDisplay();
     if (gameMode === 'zen') startZenTimer();

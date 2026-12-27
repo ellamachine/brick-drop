@@ -1,0 +1,53 @@
+name: Brick AdMob isolated QA
+on:
+  push:
+    branches: ['test/brick-admob-qa-20261227']
+permissions:
+  contents: read
+jobs:
+  compile-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        qa: ['false', 'true']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - run: npm ci
+      - run: npm test
+      - run: npx cap sync android
+      - name: Compile and run native unit tests (debug only)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon -PbrickAdmobQa=${{ matrix.qa }}
+      - name: Verify packaged assets and manifest, inspect dependencies
+        run: |
+          mkdir -p qa-evidence
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          test -f "$APK"
+          apkanalyzer manifest print "$APK" > qa-evidence/manifest.xml
+          (cd android && ./gradlew :app:dependencies --configuration debugRuntimeClasspath --no-daemon -PbrickAdmobQa=${{ matrix.qa }}) > qa-evidence/debug-dependencies.txt
+          (cd android && ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon -PbrickAdmobQa=${{ matrix.qa }}) > qa-evidence/release-dependencies.txt
+          python3 test/verify-admob-qa-package.py ${{ matrix.qa }} "$APK" qa-evidence
+          sha256sum "$APK" > qa-evidence/APK-SHA256.txt
+      - name: Upload debug QA evidence (no release)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: brick-admob-qa-${{ matrix.qa }}
+          path: |
+            qa-evidence/
+            android/app/build/outputs/apk/debug/*.apk
+            android/app/build/test-results/testDebugUnitTest/*.xml
+          if-no-files-found: warn
+          retention-days: 7

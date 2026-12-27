@@ -41,7 +41,7 @@ class El extends Events {
     return {...r,right:r.left+r.width,bottom:r.top+r.height};
   }
 }
-function fixture({reduced=false,muted=false,filled=0,firstRow7=false}={}) {
+function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null,mode='classic',dailyState=null}={}) {
   let ms=0,timerSerial=0;
   const timers=new Map();
   const setTimeoutSim=(fn,delay=0)=>{let id=++timerSerial;timers.set(id,{fn,at:ms+Number(delay),period:0});return id;};
@@ -74,7 +74,8 @@ function fixture({reduced=false,muted=false,filled=0,firstRow7=false}={}) {
   if(firstRow7)state[0].fill('wood',0,7);
   else for(let i=0;i<filled;i++){const row=i%8;const col=Math.floor(i/8);state[row][col]='wood';}
   const one={w:1,h:1,cells:[[0,0]],material:'wood'};
-  const ls=storage({'brickdrop.tutorialDone':'1','brickdrop.muted':muted?'1':'0','brickdrop.mode':'classic','brickdrop.state.classic':JSON.stringify({board:state,tray:[one,one,one],hold:null,score:0,combo:0,continuesLeft:5,level:1,linesThisLevel:0})});
+  const ls=storage({'brickdrop.tutorialDone':'1','brickdrop.muted':muted?'1':'0','brickdrop.mode':mode,['brickdrop.state.'+mode]:JSON.stringify({board:state,tray:[one,one,one],hold:null,score:0,combo:0,continuesLeft:5,level:1,linesThisLevel:0})});
+  if(dailyState)ls.setItem('brickdrop.daily',JSON.stringify(dailyState));
   const audio={contexts:0,starts:[],stops:[],gains:[],nodes:[]};
   class Param {
     constructor(v=0) {this.value=v;this.ops=[];}
@@ -109,10 +110,11 @@ function fixture({reduced=false,muted=false,filled=0,firstRow7=false}={}) {
     requestAnimationFrame:fn=>setTimeoutSim(()=>fn(ms),16),cancelAnimationFrame:clearSim,
     addEventListener:ev.addEventListener.bind(ev),removeEventListener:ev.removeEventListener.bind(ev),
     matchMedia:s=>({matches:s.includes('prefers-reduced-motion')&&reduced}),innerWidth:360,innerHeight:700};
+  if(bridge)sandbox.Capacitor={isNativePlatform:()=>true,getPlatform:()=> 'android',Plugins:{BrickRewardAds:bridge}};
   sandbox.window=sandbox;
   const context=vm.createContext(sandbox);
   // Only test-time inspection of state. The production HTML contains no test hook.
-  const entry=scripts[0].replace('  boot();\n})();','  boot();\n  globalThis.gameTest = {state:()=>({score,board,tray,hold,gameMode,animating,musicBar,musicScheduled,musicTension,voices:musicVoices.size,settings,masterMuted}), updateMusicGain, applyLevelTheme, scheduleMusicLoop};\n})();');
+  const entry=scripts[0].replace('  boot();\n})();','  boot();\n  globalThis.gameTest = {state:()=>({score,board,tray,hold,gameMode,animating,musicBar,musicScheduled,musicTension,voices:musicVoices.size,settings,masterMuted,gameOver,continuesLeft,adInProgress,dailyAttemptsRemaining}), updateMusicGain, applyLevelTheme, scheduleMusicLoop};\n})();');
   assert.notEqual(entry,scripts[0]);
   vm.runInContext(entry,context,{filename:'index.html:inline'});
   scripts.slice(1).forEach((s,i)=>vm.runInContext(s,context,{filename:'index.html:script'+i}));
@@ -258,4 +260,141 @@ test('service worker precaches scoped assets, preserves unrelated caches and onl
   assert.equal(dispatch('https://example.test/another-app/'),undefined);
   assert.equal(dispatch('https://elsewhere.test/brick-drop/'),undefined);
   assert.equal(dispatch(scope,'cors','POST'),undefined);
+});
+
+const settleReward=()=>new Promise(resolve=>setImmediate(resolve));
+const allowedTestStatus={testOnly:true,enabled:true,consentReady:true,audienceApproved:true};
+function mockReward(status=allowedTestStatus){
+  const calls=[],cancelled=[];let resolvePending,rejectPending;
+  return {calls,cancelled,
+    getStatus:()=>Promise.resolve(status),
+    requestLife:arg=>{calls.push(arg);return new Promise((resolve,reject)=>{resolvePending=resolve;rejectPending=reject;});},
+    cancelAttempt:arg=>{cancelled.push(arg);return Promise.resolve({earned:false});},
+    settle:(status,earned,attemptId)=>resolvePending({attemptId:attemptId||calls.at(-1).attemptId,status,earned}),
+    fail:()=>rejectPending(Error('mock no fill'))
+  };
+}
+test('web and native disabled or unknown audience never request ads or grant a fake life',async()=>{
+  const web=fixture({filled:64});await settleReward();
+  assert.equal(web.game.state().gameOver,true);assert.equal(web.els.get('watchAdBtn').style.display,'none');
+  assert.equal(web.els.has('adModal'),false);web.click(web.els.get('watchAdBtn'));await settleReward();
+  assert.equal(web.game.state().continuesLeft,5);
+  for(const status of [{testOnly:true,enabled:false,consentReady:false,audienceApproved:false},
+      {...allowedTestStatus,audienceApproved:false},{...allowedTestStatus,consentReady:false},{...allowedTestStatus,testOnly:false}]){
+    const bridge=mockReward(status);const f=fixture({filled:64,bridge});await settleReward();
+    assert.equal(f.els.get('watchAdBtn').style.display,'none');f.click(f.els.get('watchAdBtn'));await settleReward();
+    assert.equal(bridge.calls.length,0);assert.equal(f.game.state().continuesLeft,5);
+  }
+});
+test('optional game-over reward requires matching earned result; errors, dismissal, duplicate tap, and stale ID do not grant',async()=>{
+  const bridge=mockReward();const f=fixture({filled:64,bridge});await settleReward();
+  assert.equal(f.game.state().gameOver,true);assert.equal(f.els.get('watchAdBtn').style.display,'');
+  f.click(f.els.get('watchAdBtn'));f.click(f.els.get('watchAdBtn'));
+  assert.equal(bridge.calls.length,1);bridge.settle('dismissed',false);await settleReward();
+  assert.equal(f.game.state().continuesLeft,5);assert.equal(f.game.state().gameOver,true);
+  f.click(f.els.get('watchAdBtn'));bridge.fail();await settleReward();
+  assert.equal(f.game.state().continuesLeft,5);
+  f.click(f.els.get('watchAdBtn'));bridge.settle('earned',true,'wrong-attempt');await settleReward();
+  assert.equal(f.game.state().continuesLeft,5);
+  f.click(f.els.get('watchAdBtn'));bridge.settle('dismissed',true);await settleReward();
+  assert.equal(f.game.state().continuesLeft,5);
+  f.click(f.els.get('watchAdBtn'));bridge.settle('earned',true);await settleReward();
+  assert.equal(f.game.state().continuesLeft,4);assert.equal(f.game.state().gameOver,false);
+  assert.equal(JSON.parse(f.ls.getItem('brickdrop.state.classic')).continuesLeft,4);
+  f.click(f.els.get('watchAdBtn'));await settleReward();assert.equal(bridge.calls.length,5);
+});
+test('restart invalidates late native reward; normal play remains available',async()=>{
+  const bridge=mockReward();const f=fixture({filled:64,bridge});await settleReward();
+  f.click(f.els.get('watchAdBtn'));assert.equal(bridge.calls.length,1);
+  f.click(f.els.get('restartBtn'));assert.equal(bridge.cancelled.length,1);
+  bridge.settle('earned',true);await settleReward();
+  assert.equal(f.game.state().continuesLeft,5);assert.equal(f.game.state().gameOver,false);
+  assert.equal(f.game.state().board.flat().filter(Boolean).length,0);
+});
+test('Zen uninterrupted past ten minutes; locked daily retains single attempt policy and requests no ad',async()=>{
+  const bridge=mockReward();const zen=fixture({bridge,mode:'zen'});await settleReward();zen.advance(601000);
+  assert.equal(zen.game.state().adInProgress,false);assert.equal(bridge.calls.length,0);assert.equal(zen.game.state().gameMode,'zen');
+  const d=new Date();const day=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  const daily=fixture({bridge,dailyState:{attempts:0,date:day,todayBest:0,history:[]}});await settleReward();
+  daily.click(daily.modes[3]);await settleReward();
+  assert.equal(daily.game.state().gameMode,'classic');assert.equal(daily.game.state().dailyAttemptsRemaining,0);
+  assert.equal(bridge.calls.length,0);
+});
+
+
+test('QA privacy setup is native-only and never sends a JS age, consent or ad ID',async()=>{
+  const web=fixture();await settleReward();
+  assert.equal(web.els.get('adPrivacyRow').style.display,'none');
+  let state={testOnly:true,setupAvailable:true,enabled:false,audienceApproved:false,consentReady:false};
+  const bridge=mockReward();
+  const privacyArgs=[];
+  bridge.getStatus=()=>Promise.resolve(state);
+  bridge.openPrivacySettings=(...args)=>{
+    privacyArgs.push(args);
+    // A fixture-only native result; no actual SDK interaction or age data.
+    state={...allowedTestStatus,setupAvailable:true};
+    return Promise.resolve(state);
+  };
+  const f=fixture({filled:64,bridge,muted:true});await settleReward();
+  assert.equal(f.els.get('adPrivacyRow').style.display,'');
+  assert.equal(f.els.get('watchAdBtn').style.display,'none');
+  f.click(f.els.get('adPrivacyBtn'));await settleReward();
+  assert.deepEqual(privacyArgs,[[]]);
+  assert.equal(f.els.get('watchAdBtn').style.display,'');
+  assert.equal(bridge.calls.length,0,'privacy setup does not automatically request an ad');
+  f.click(f.els.get('watchAdBtn'));
+  assert.equal(bridge.calls.length,1);
+  assert.deepEqual(Object.keys(bridge.calls[0]).sort(),['attemptId','muted']);
+  assert.equal(bridge.calls[0].muted,true);
+  bridge.settle('dismissed',false);await settleReward();
+  assert.equal(f.game.state().continuesLeft,5);
+});
+test('a stale native status cannot re-enable ads after a newer denied status',async()=>{
+  const bridge={calls:[],statusResolvers:[],
+    getStatus(){return new Promise(resolve=>this.statusResolvers.push(resolve));},
+    requestLife(arg){this.calls.push(arg);return Promise.resolve({earned:false,status:'unavailable'});}
+  };
+  const f=fixture({filled:64,bridge});
+  assert.equal(bridge.statusResolvers.length,1);
+  f.click(f.els.get('settingsBtn'));
+  assert.equal(bridge.statusResolvers.length,2);
+  bridge.statusResolvers[1]({testOnly:true,enabled:false,audienceApproved:false,consentReady:false});
+  await settleReward();
+  bridge.statusResolvers[0](allowedTestStatus);
+  await settleReward();
+  assert.equal(f.els.get('watchAdBtn').style.display,'none');
+  f.click(f.els.get('watchAdBtn'));await settleReward();
+  assert.equal(bridge.calls.length,0);
+});
+test('QA source isolation: sample IDs only, SDK-free default/release, native age and UMP gates',()=>{
+  const gradle=fs.readFileSync(path.join(base,'android/app/build.gradle'),'utf8');
+  const current=fs.readFileSync(path.join(base,'android/app/src/main/AndroidManifest.xml'),'utf8');
+  const qa=fs.readFileSync(path.join(base,'android/app/src/admobQa/AndroidManifest.xml'),'utf8');
+  const main='android/app/src/main/java/io/github/ellamachine/brickdrop/';
+  const qaPath='android/app/src/admobQa/java/io/github/ellamachine/brickdrop/';
+  const provider=fs.readFileSync(path.join(base,qaPath,'GoogleTestRewardProvider.java'),'utf8');
+  const off=fs.readFileSync(path.join(base,main,'DisabledBrickRewardProvider.java'),'utf8');
+  const release=fs.readFileSync(path.join(base,'android/app/src/release/java/io/github/ellamachine/brickdrop/BrickRewardProviderFactory.java'),'utf8');
+  assert.ok(gradle.includes("providers.gradleProperty('brickAdmobQa').getOrElse('false') == 'true'"));
+  assert.ok(gradle.includes("java.srcDirs = brickAdmobQa ? ['src/admobQa/java'] : ['src/debug/java']"));
+  assert.ok(gradle.includes("java.srcDirs = ['src/release/java']"));
+  assert.ok(gradle.includes('applicationIdSuffix ".admobqa"'));
+  assert.ok(gradle.includes("debugImplementation 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0'"));
+  assert.ok(gradle.includes("debugImplementation 'com.google.android.ump:user-messaging-platform:4.0.0'"));
+  assert.ok(!current.includes('com.google.android.gms.ads.APPLICATION_ID'));
+  assert.ok(qa.includes('ca-app-pub-3940256099942544~3347511713'));
+  assert.ok(qa.includes('com.google.android.gms.permission.AD_ID" tools:node="remove"'));
+  assert.deepEqual([...new Set([...provider.matchAll(/ca-app-pub-[0-9]+[~\/][0-9]+/g)].map(m=>m[0]))].sort(),
+    ['ca-app-pub-3940256099942544/5224354917','ca-app-pub-3940256099942544~3347511713'].sort());
+  assert.ok(provider.includes('PublisherPrivacyPersonalizationState.DISABLED'));
+  assert.ok(provider.includes('setCoarseLocationCollectionEnabled(false)'));
+  assert.ok(provider.includes('putPublisherFirstPartyIdEnabled(false)'));
+  assert.ok(provider.includes('ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED'));
+  assert.ok(provider.includes('consentInformation.canRequestAds()'));
+  assert.ok(provider.includes('RewardedAd.load(new AdRequest.Builder(TEST_REWARDED_UNIT).build()'));
+  assert.ok(provider.includes('attempt.lifecycle.onEarned()'));
+  assert.ok(provider.includes('attempt.lifecycle.onDismissed(readyForReward())'));
+  assert.ok(!off.includes('com.google.android.libraries.ads'));
+  assert.ok(release.includes('new DisabledBrickRewardProvider()'));
+  // Source assertions only. No Gradle/JVM compiled or ad requested by this Node test.
 });
