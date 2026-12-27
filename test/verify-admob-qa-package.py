@@ -36,7 +36,7 @@ for dep in deps:
 with zipfile.ZipFile(apk) as package:
     descriptor = b"Lio/github/ellamachine/brickdrop/BrickFeedbackPlugin;"
     assert any(descriptor in package.read(name) for name in package.namelist() if name.startswith("classes") and name.endswith(".dex")), "Native feedback bridge not packaged"
-    for f in ("index.html", "sw.js", "manifest.webmanifest", "assets/env-snow.jpg", "assets/env-jungle.jpg", "assets/env-volcano.jpg"):
+    for f in ("index.html", "sw.js", "manifest.webmanifest", "assets/env-snow.jpg", "assets/env-jungle.jpg", "assets/env-volcano.jpg", "assets/env-spring.jpg", "assets/env-summer.jpg", "assets/env-autumn.jpg", "assets/env-desert.jpg", "assets/env-cosmos.jpg"):
         expected = pathlib.Path("www", f).read_bytes()
         assert package.read("assets/public/" + f) == expected, f
 suite = pathlib.Path("android/app/build/test-results/testDebugUnitTest/TEST-io.github.ellamachine.brickdrop.BrickRewardAttemptTest.xml")

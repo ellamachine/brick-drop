@@ -41,7 +41,7 @@ class El extends Events {
     return {...r,right:r.left+r.width,bottom:r.top+r.height};
   }
 }
-function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null,feedback=null,mode='classic',dailyState=null,level=1,lines=0,goalVersion=undefined,initialScore=0,initialBest=0,online=true}={}) {
+function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null,feedback=null,mode='classic',dailyState=null,level=1,lines=0,goalVersion=undefined,initialScore=0,initialBest=0,online=true,settingsSeed=null}={}) {
   let ms=0,timerSerial=0;
   const timers=new Map();
   const setTimeoutSim=(fn,delay=0)=>{let id=++timerSerial;timers.set(id,{fn,at:ms+Number(delay),period:0});return id;};
@@ -76,6 +76,7 @@ function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null
   const one={w:1,h:1,cells:[[0,0]],material:'wood'};
   const ls=storage({'brickdrop.tutorialDone':'1','brickdrop.muted':muted?'1':'0','brickdrop.mode':mode,['brickdrop.best.'+mode]:String(initialBest),['brickdrop.state.'+mode]:JSON.stringify({board:state,tray:[one,one,one],hold:null,score:initialScore,combo:0,continuesLeft:5,level,linesThisLevel:lines,levelGoalVersion:goalVersion})});
   if(dailyState)ls.setItem('brickdrop.daily',JSON.stringify(dailyState));
+  if(settingsSeed)ls.setItem('brickdrop.settings',JSON.stringify(settingsSeed));
   const audio={contexts:0,starts:[],stops:[],gains:[],nodes:[]};
   class Param {
     constructor(v=0) {this.value=v;this.ops=[];}
@@ -124,7 +125,7 @@ function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null
 }
 
 test('root and native web copies are exact; all inline scripts parse',()=>{
-  for(const file of ['index.html','sw.js','manifest.webmanifest','icon.svg','icon-192.png','icon-512.png','preview.png','assets/env-snow.jpg','assets/env-jungle.jpg','assets/env-volcano.jpg']){
+  for(const file of ['index.html','sw.js','manifest.webmanifest','icon.svg','icon-192.png','icon-512.png','preview.png','assets/env-snow.jpg','assets/env-jungle.jpg','assets/env-volcano.jpg','assets/env-spring.jpg','assets/env-summer.jpg','assets/env-autumn.jpg','assets/env-desert.jpg','assets/env-cosmos.jpg']){
     assert.deepEqual(fs.readFileSync(path.join(base,file)),fs.readFileSync(path.join(base,'www',file)),file);
   }
   for(const script of scripts)new vm.Script(script);
@@ -245,16 +246,17 @@ test('service worker precaches scoped assets, preserves unrelated caches and onl
   const scope='https://example.test/brick-drop/';
   const worker={registration:{scope},addEventListener(n,f){events.set(n,f);},skipWaiting(){return Promise.resolve();},clients:{claim(){return Promise.resolve();}}};
   const context=vm.createContext({self:worker,URL,fetch:()=>Promise.reject(new Error('offline')),caches:{
-    open(n){cacheName=n;return Promise.resolve(cache);},keys(){return Promise.resolve(['unrelated-app','brickdrop-v1',cacheName,'brickdrop-%2Fbrick-drop%2F-v2.3-admob-qa-source']);},delete(n){removed.push(n);return Promise.resolve(true);}
+    open(n){cacheName=n;return Promise.resolve(cache);},keys(){return Promise.resolve(['unrelated-app','brickdrop-v1',cacheName,'brickdrop-%2Fbrick-drop%2F-v2.3-admob-qa-source','brickdrop-%2Fbrick-drop%2F-v2.4-seasons-feedback']);},delete(n){removed.push(n);return Promise.resolve(true);}
   }});
   vm.runInContext(fs.readFileSync(path.join(base,'sw.js'),'utf8'),context);
   let promise;
   events.get('install')({waitUntil:p=>promise=p});await promise;
-  assert.ok(cacheName.endsWith('v2.4-seasons-feedback'));assert.equal(assets.length,10); for(const name of ["snow","jungle","volcano"]) assert.ok(assets.includes(scope+"assets/env-"+name+".jpg"));assert.ok(assets.every(u=>u.startsWith(scope)));assert.ok(assets.includes(scope+'index.html'));
+  assert.ok(cacheName.endsWith('v2.5-eight-worlds'));assert.equal(assets.length,15); for(const name of ["snow","jungle","volcano","spring","summer","autumn","desert","cosmos"]) assert.ok(assets.includes(scope+"assets/env-"+name+".jpg"));assert.ok(assets.every(u=>u.startsWith(scope)));assert.ok(assets.includes(scope+'index.html'));
   events.get('activate')({waitUntil:p=>promise=p});await promise;
-  assert.deepEqual(removed.sort(),['brickdrop-v1','brickdrop-%2Fbrick-drop%2F-v2.3-admob-qa-source'].sort());
+  assert.deepEqual(removed.sort(),['brickdrop-v1','brickdrop-%2Fbrick-drop%2F-v2.3-admob-qa-source','brickdrop-%2Fbrick-drop%2F-v2.4-seasons-feedback'].sort());
   function dispatch(url,mode='cors',method='GET'){let response;events.get('fetch')({request:{url,mode,method},respondWith:p=>response=p});return response;}
   assert.equal(await dispatch(scope+'icon.svg').then(x=>x.url),scope+'icon.svg');
+  for (const name of ['snow','jungle','volcano','spring','summer','autumn','desert','cosmos']) { const url=scope+'assets/env-'+name+'.jpg'; assert.equal(await dispatch(url).then(x=>x.url),url); }
   assert.equal(await dispatch(scope+'unknown','navigate').then(x=>x.url),scope+'index.html');
   await assert.rejects(dispatch(scope+'missing.png'),/offline/);
   assert.equal(dispatch('https://example.test/another-app/'),undefined);
@@ -487,7 +489,7 @@ test('cold restart recovers an already-cleared goal exactly once, and mode switc
   const saved=JSON.parse(f.ls.getItem('brickdrop.state.classic'));
   assert.equal(saved.score,11);assert.equal(saved.linesThisLevel,2);
 });
-test('illustrated scene identity uses three scoped original worlds and reduced-motion switches immediately',()=>{
+test('illustrated scene identity retains original three worlds and reduced-motion switches immediately',()=>{
   const snow=fixture({level:1,reduced:true});assert.equal(snow.doc.body.getAttribute('data-scene'),'snow');
   assert.equal(snow.els.get('environmentName').textContent,'SNOW RIDGE');
   const jungle=fixture({level:8,reduced:true});assert.equal(jungle.doc.body.getAttribute('data-scene'),'jungle');
@@ -549,4 +551,72 @@ test('QA on an explicitly offline device has no test ad attempt, still offers or
  f.click(f.els.get('watchAdBtn'));await settleReward();
  assert.equal(bridge.calls.length,0);assert.equal(f.game.state().continuesLeft,5);
  f.click(f.els.get('restartBtn'));assert.equal(f.game.state().gameOver,false);
+});
+
+test('Auto journey maps every campaign level to an illustrated world, all eight seen with unchanged game level',()=>{
+  const expected=['snow','snow','spring','spring','summer','summer','jungle','jungle','jungle','autumn','autumn','autumn','desert','desert','volcano','volcano','volcano','cosmos','cosmos','cosmos'];
+  expected.forEach((name,i)=>{
+    const f=fixture({level:i+1,goalVersion:2,reduced:true});
+    assert.equal(f.doc.body.getAttribute('data-scene'),name);
+    assert.equal(f.game.state().level,i+1);
+    assert.match(f.doc.body.style.backgroundImage,new RegExp('assets/env-'+name+'[.]jpg'));
+    assert.match(f.els.get('environmentName').getAttribute('aria-label'),/Change scenery/);
+  });
+  assert.equal(new Set(expected).size,8);
+});
+test('every free scene can be selected from actual Settings while an in-progress board, score, goal and other preferences remain exact',()=>{
+ const prefs={sfxOn:false,sfxVol:.4,musicOn:false,musicVol:.22,speechOn:false,voiceVol:.6,hapticsOn:false,scene:'auto'};
+ const f=fixture({filled:29,level:9,lines:3,goalVersion:2,initialScore:123,initialBest:321,settingsSeed:prefs});
+ const snapshot=()=>JSON.stringify({board:f.game.state().board,tray:f.game.state().tray,hold:f.game.state().hold,
+   score:f.game.state().score,mode:f.game.state().gameMode,level:f.game.state().level,lines:f.game.state().linesThisLevel,
+   goalVersion:f.game.state().levelGoalVersion,continues:f.game.state().continuesLeft});
+ const before=snapshot(),savedBefore=f.ls.getItem('brickdrop.state.classic');
+ f.click(f.els.get('environmentName'));
+ assert.ok(f.els.get('settingsOverlay').classList.contains('show'));
+ const picker=f.els.get('sceneSelect');assert.equal(picker.value,'auto');
+ for(const name of ['spring','summer','autumn','desert','cosmos','snow','jungle','volcano']){
+  picker.value=name;picker.emit('change');
+  assert.equal(f.doc.body.getAttribute('data-scene'),name);
+  assert.equal(snapshot(),before);
+  assert.equal(f.ls.getItem('brickdrop.state.classic'),savedBefore);
+  const stored=JSON.parse(f.ls.getItem('brickdrop.settings'));
+  assert.deepEqual(stored,{...prefs,scene:name});
+ }
+ picker.value='auto';picker.emit('change');
+ assert.equal(f.doc.body.getAttribute('data-scene'),'jungle');
+ assert.equal(snapshot(),before);
+ assert.equal(f.ls.getItem('brickdrop.state.classic'),savedBefore);
+});
+test('manual world choice persists across cold startup and mode changes without overriding other settings',()=>{
+ const f=fixture({level:1,settingsSeed:{scene:'cosmos',musicOn:false,hapticsOn:false}});
+ assert.equal(f.doc.body.getAttribute('data-scene'),'cosmos');
+ f.click(f.els.get('modesBtn'));f.click(f.modes[1]);
+ assert.equal(f.doc.body.getAttribute('data-scene'),'cosmos');
+ assert.equal(f.game.state().settings.musicOn,false);
+ assert.equal(f.game.state().settings.hapticsOn,false);
+ const cold=fixture({settingsSeed:{scene:'cosmos',voiceVol:.42},reduced:true});
+ assert.equal(cold.doc.body.getAttribute('data-scene'),'cosmos');
+ assert.equal(cold.game.state().settings.voiceVol,.42);
+ assert.equal(cold.els.get('themeFade').style.backgroundImage,'');
+});
+test('unrecognized scene values cannot create arbitrary URL or prototype selection',()=>{
+ const f=fixture({level:3,settingsSeed:{scene:'https://outside.invalid/secret.jpg'}});
+ assert.equal(f.doc.body.getAttribute('data-scene'),'spring');
+ assert.ok(!f.doc.body.style.backgroundImage.includes('outside.invalid'));
+ f.click(f.els.get('settingsBtn'));const p=f.els.get('sceneSelect');assert.equal(p.value,'auto');
+ p.value='__proto__';p.emit('change');
+ assert.equal(p.value,'auto');
+ assert.equal(f.doc.body.getAttribute('data-scene'),'spring');
+});
+test('manual scenery never changes the exact scoring or line clear and does not request an ad',()=>{
+ const auto=fixture({firstRow7:true,reduced:true});
+ const world=fixture({firstRow7:true,reduced:true});
+ world.click(world.els.get('settingsBtn'));const picker=world.els.get('sceneSelect');picker.value='desert';picker.emit('change');world.click(world.els.get('closeSettingsBtn'));
+ for(const f of [auto,world]){
+  f.click(f.els.get('splashScreen'));f.advance(700);
+  f.pointer(f.slots[0],320,178);f.events.emit('pointerup',{type:'pointerup',pointerId:1,clientX:320,clientY:178});f.advance(10);
+  assert.equal(f.game.state().score,11);assert.equal(f.game.state().linesThisLevel,1);
+ }
+ assert.deepEqual(JSON.parse(auto.ls.getItem('brickdrop.state.classic')),JSON.parse(world.ls.getItem('brickdrop.state.classic')));
+ assert.equal(world.game.state().continuesLeft,5);
 });
