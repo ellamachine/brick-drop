@@ -41,7 +41,7 @@ class El extends Events {
     return {...r,right:r.left+r.width,bottom:r.top+r.height};
   }
 }
-function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null,mode='classic',dailyState=null}={}) {
+function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null,feedback=null,mode='classic',dailyState=null,level=1,lines=0,goalVersion=undefined,initialScore=0,initialBest=0,online=true}={}) {
   let ms=0,timerSerial=0;
   const timers=new Map();
   const setTimeoutSim=(fn,delay=0)=>{let id=++timerSerial;timers.set(id,{fn,at:ms+Number(delay),period:0});return id;};
@@ -74,7 +74,7 @@ function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null
   if(firstRow7)state[0].fill('wood',0,7);
   else for(let i=0;i<filled;i++){const row=i%8;const col=Math.floor(i/8);state[row][col]='wood';}
   const one={w:1,h:1,cells:[[0,0]],material:'wood'};
-  const ls=storage({'brickdrop.tutorialDone':'1','brickdrop.muted':muted?'1':'0','brickdrop.mode':mode,['brickdrop.state.'+mode]:JSON.stringify({board:state,tray:[one,one,one],hold:null,score:0,combo:0,continuesLeft:5,level:1,linesThisLevel:0})});
+  const ls=storage({'brickdrop.tutorialDone':'1','brickdrop.muted':muted?'1':'0','brickdrop.mode':mode,['brickdrop.best.'+mode]:String(initialBest),['brickdrop.state.'+mode]:JSON.stringify({board:state,tray:[one,one,one],hold:null,score:initialScore,combo:0,continuesLeft:5,level,linesThisLevel:lines,levelGoalVersion:goalVersion})});
   if(dailyState)ls.setItem('brickdrop.daily',JSON.stringify(dailyState));
   const audio={contexts:0,starts:[],stops:[],gains:[],nodes:[]};
   class Param {
@@ -104,17 +104,17 @@ function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null
     resume(){this.state='running';return Promise.resolve();}
   }
   const ev=new Events();
-  const sandbox={document:doc,navigator:{vibrate(){}},localStorage:ls,sessionStorage:storage(),AudioContext:AudioCtx,
+  const sandbox={document:doc,navigator:{vibrate(){},onLine:online},localStorage:ls,sessionStorage:storage(),AudioContext:AudioCtx,
     console:{log(){},warn(){},error(){}},performance:{now:()=>ms},
     setTimeout:setTimeoutSim,clearTimeout:clearSim,setInterval:setIntervalSim,clearInterval:clearSim,
     requestAnimationFrame:fn=>setTimeoutSim(()=>fn(ms),16),cancelAnimationFrame:clearSim,
     addEventListener:ev.addEventListener.bind(ev),removeEventListener:ev.removeEventListener.bind(ev),
     matchMedia:s=>({matches:s.includes('prefers-reduced-motion')&&reduced}),innerWidth:360,innerHeight:700};
-  if(bridge)sandbox.Capacitor={isNativePlatform:()=>true,getPlatform:()=> 'android',Plugins:{BrickRewardAds:bridge}};
+  if(bridge||feedback)sandbox.Capacitor={isNativePlatform:()=>true,getPlatform:()=> 'android',Plugins:{BrickRewardAds:bridge,BrickFeedback:feedback}};
   sandbox.window=sandbox;
   const context=vm.createContext(sandbox);
   // Only test-time inspection of state. The production HTML contains no test hook.
-  const entry=scripts[0].replace('  boot();\n})();','  boot();\n  globalThis.gameTest = {state:()=>({score,board,tray,hold,gameMode,animating,musicBar,musicScheduled,musicTension,voices:musicVoices.size,settings,masterMuted,gameOver,continuesLeft,adInProgress,dailyAttemptsRemaining}), updateMusicGain, applyLevelTheme, scheduleMusicLoop};\n})();');
+  const entry=scripts[0].replace('  boot();\n})();','  boot();\n  globalThis.gameTest = {state:()=>({score,board,tray,hold,gameMode,animating,musicBar,musicScheduled,musicTension,voices:musicVoices.size,settings,masterMuted,gameOver,continuesLeft,adInProgress,dailyAttemptsRemaining,level,linesThisLevel,levelGoalVersion}), updateMusicGain, applyLevelTheme, scheduleMusicLoop};\n})();');
   assert.notEqual(entry,scripts[0]);
   vm.runInContext(entry,context,{filename:'index.html:inline'});
   scripts.slice(1).forEach((s,i)=>vm.runInContext(s,context,{filename:'index.html:script'+i}));
@@ -124,7 +124,7 @@ function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null
 }
 
 test('root and native web copies are exact; all inline scripts parse',()=>{
-  for(const file of ['index.html','sw.js','manifest.webmanifest','icon.svg','icon-192.png','icon-512.png','preview.png']){
+  for(const file of ['index.html','sw.js','manifest.webmanifest','icon.svg','icon-192.png','icon-512.png','preview.png','assets/env-snow.jpg','assets/env-jungle.jpg','assets/env-volcano.jpg']){
     assert.deepEqual(fs.readFileSync(path.join(base,file)),fs.readFileSync(path.join(base,'www',file)),file);
   }
   for(const script of scripts)new vm.Script(script);
@@ -209,7 +209,7 @@ test('board occupancy and tension reflect restored board; theme switch keeps pre
   assert.equal(f.game.state().gameMode,'zen');
   assert.equal(JSON.parse(f.ls.getItem('brickdrop.state.classic')).board.flat().filter(Boolean).length,29);
   assert.equal(f.game.state().musicTension,'calm');
-  assert.ok(f.els.get('themeFade').style.backgroundImage.includes('radial-gradient'));
+  assert.ok(f.els.get('themeFade').style.backgroundImage.includes('assets/env-snow.jpg'));
   f.advance(800);assert.equal(f.els.get('themeFade').style.backgroundImage,'');
 });
 
@@ -245,14 +245,14 @@ test('service worker precaches scoped assets, preserves unrelated caches and onl
   const scope='https://example.test/brick-drop/';
   const worker={registration:{scope},addEventListener(n,f){events.set(n,f);},skipWaiting(){return Promise.resolve();},clients:{claim(){return Promise.resolve();}}};
   const context=vm.createContext({self:worker,URL,fetch:()=>Promise.reject(new Error('offline')),caches:{
-    open(n){cacheName=n;return Promise.resolve(cache);},keys(){return Promise.resolve(['unrelated-app','brickdrop-v1',cacheName,'brickdrop-%2Fbrick-drop%2F-older']);},delete(n){removed.push(n);return Promise.resolve(true);}
+    open(n){cacheName=n;return Promise.resolve(cache);},keys(){return Promise.resolve(['unrelated-app','brickdrop-v1',cacheName,'brickdrop-%2Fbrick-drop%2F-v2.3-admob-qa-source']);},delete(n){removed.push(n);return Promise.resolve(true);}
   }});
   vm.runInContext(fs.readFileSync(path.join(base,'sw.js'),'utf8'),context);
   let promise;
   events.get('install')({waitUntil:p=>promise=p});await promise;
-  assert.equal(assets.length,7);assert.ok(assets.every(u=>u.startsWith(scope)));assert.ok(assets.includes(scope+'index.html'));
+  assert.ok(cacheName.endsWith('v2.4-seasons-feedback'));assert.equal(assets.length,10); for(const name of ["snow","jungle","volcano"]) assert.ok(assets.includes(scope+"assets/env-"+name+".jpg"));assert.ok(assets.every(u=>u.startsWith(scope)));assert.ok(assets.includes(scope+'index.html'));
   events.get('activate')({waitUntil:p=>promise=p});await promise;
-  assert.deepEqual(removed.sort(),['brickdrop-v1','brickdrop-%2Fbrick-drop%2F-older'].sort());
+  assert.deepEqual(removed.sort(),['brickdrop-v1','brickdrop-%2Fbrick-drop%2F-v2.3-admob-qa-source'].sort());
   function dispatch(url,mode='cors',method='GET'){let response;events.get('fetch')({request:{url,mode,method},respondWith:p=>response=p});return response;}
   assert.equal(await dispatch(scope+'icon.svg').then(x=>x.url),scope+'icon.svg');
   assert.equal(await dispatch(scope+'unknown','navigate').then(x=>x.url),scope+'index.html');
@@ -397,4 +397,156 @@ test('QA source isolation: sample IDs only, SDK-free default/release, native age
   assert.ok(!off.includes('com.google.android.libraries.ads'));
   assert.ok(release.includes('new DisabledBrickRewardProvider()'));
   // Source assertions only. No Gradle/JVM compiled or ad requested by this Node test.
+});
+
+test('native feedback uses actual Settings and gesture entry, respects mute, visibility and independent haptics toggle', async()=>{
+  const calls=[];
+  const feedback={
+    prepareVoice:()=>{calls.push(['prepare']);return Promise.resolve({ok:true});},
+    speak:arg=>{calls.push(['speak',arg]);return Promise.resolve({ok:true,state:'queued-offline-voice'});},
+    cancelVoice:()=>{calls.push(['cancel']);return Promise.resolve({ok:true});},
+    haptic:arg=>{calls.push(['haptic',arg]);return Promise.resolve({ok:true,state:'system-accepted'});}
+  };
+  const f=fixture({feedback});await settleReward();
+  assert.equal(calls.length,0,'no voice or haptic on boot');
+  f.click(f.els.get('splashScreen'));f.advance(700);
+  assert.equal(calls.filter(c=>c[0]==='prepare').length,1);
+  f.click(f.els.get('settingsBtn'));
+  f.click(f.els.get('voiceTestBtn'));f.click(f.els.get('hapticsTestBtn'));await settleReward();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.filter(c=>c[0]==='speak').at(-1)[1])),{phrase:'Well done',volume:.75});
+  assert.match(f.els.get('voiceStatus').textContent,/queued.*Listen/i);
+  assert.equal(calls.filter(c=>c[0]==='haptic').at(-1)[1].kind,'strong');
+  assert.match(f.els.get('hapticsStatus').textContent,/Check whether you felt/i);
+  f.click(f.els.get('muteBtn'));await settleReward();
+  const spoken=calls.filter(c=>c[0]==='speak').length;
+  f.click(f.els.get('voiceTestBtn'));await settleReward();
+  assert.equal(calls.filter(c=>c[0]==='speak').length,spoken);
+  assert.ok(calls.find(c=>c[0]==='cancel'));
+  f.click(f.els.get('muteBtn'));
+  const vr=f.els.get('voiceVol');vr.value='0';vr.emit('input');
+  f.click(f.els.get('voiceTestBtn'));await settleReward();
+  assert.equal(calls.filter(c=>c[0]==='speak').length,spoken);
+  vr.value='50';vr.emit('input');
+  f.doc.hidden=true;f.doc.emit('visibilitychange');
+  f.click(f.els.get('voiceTestBtn'));await settleReward();
+  assert.equal(calls.filter(c=>c[0]==='speak').length,spoken);
+  f.doc.hidden=false;f.doc.emit('visibilitychange');
+  const ht=f.els.get('hapticsToggle');ht.checked=false;ht.emit('change');
+  const vibrations=calls.filter(c=>c[0]==='haptic').length;
+  f.click(f.els.get('hapticsTestBtn'));await settleReward();
+  assert.equal(calls.filter(c=>c[0]==='haptic').length,vibrations);
+  assert.match(f.els.get('hapticsStatus').textContent,/Enable Haptics/);
+});
+test('native offline voice unavailable and system haptics disabled remain honest and do not fabricate success',async()=>{
+  const feedback={
+    prepareVoice:()=>Promise.resolve({ok:false,state:'offline-voice-unavailable'}),
+    speak:()=>Promise.resolve({ok:false,state:'offline-voice-unavailable'}),
+    haptic:()=>Promise.resolve({ok:false,state:'system-disabled-or-unavailable'}),
+    cancelVoice:()=>Promise.resolve({ok:true})
+  };
+  const f=fixture({feedback});f.click(f.els.get('splashScreen'));
+  f.click(f.els.get('settingsBtn'));f.click(f.els.get('voiceTestBtn'));f.click(f.els.get('hapticsTestBtn'));
+  await settleReward();
+  assert.match(f.els.get('voiceStatus').textContent,/unavailable/);
+  assert.match(f.els.get('hapticsStatus').textContent,/disabled or unavailable/);
+});
+test('Classic new pacing is monotonic, legacy saved target is preserved and daily target unchanged',()=>{
+  const next=fixture({firstRow7:true,lines:3,goalVersion:2}); next.advance(100);
+  assert.match(next.els.get('levelPill2').textContent,/3\/4 LINES/);
+  next.click(next.els.get('splashScreen'));next.advance(700);
+  next.pointer(next.slots[0],320,178);next.events.emit('pointerup',{pointerId:1,clientX:320,clientY:178});
+  assert.equal(next.game.state().level,1);assert.equal(next.game.state().animating,true);
+  assert.equal(JSON.parse(next.ls.getItem('brickdrop.state.classic')).linesThisLevel,4);
+  next.advance(359);assert.equal(next.game.state().level,1);
+  next.advance(1);assert.equal(next.game.state().level,2);
+  assert.equal(JSON.parse(next.ls.getItem('brickdrop.state.classic')).level,2);
+  assert.match(next.els.get('levelPill2').textContent,/0\/5 LINES/);
+  next.advance(580);assert.equal(next.game.state().animating,false);
+  const old=fixture({firstRow7:true,lines:4}); old.advance(100);
+  assert.match(old.els.get('levelPill2').textContent,/4\/6 LINES/);
+  old.click(old.els.get('splashScreen'));old.advance(700);
+  old.pointer(old.slots[0],320,178);old.events.emit('pointerup',{pointerId:1,clientX:320,clientY:178});
+  old.advance(360);assert.equal(old.game.state().level,1);
+  assert.match(old.els.get('levelPill2').textContent,/5\/6 LINES/);
+  const date = new Date(); const day = [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
+  const daily=fixture({mode:'daily',goalVersion:2,lines:3,dailyState:{attempts:1,date:day,todayBest:0,history:[]}}); daily.advance(100);
+  assert.match(daily.els.get('levelPill2').textContent,/3\/6 LINES/);
+  const goals=JSON.parse('['+html.match(/var CLASSIC_GOALS = \[([^\]]+)\]/)[1]+']');
+  assert.equal(goals.length,20);assert.ok(goals.every((g,i)=>i===0||g>goals[i-1]));
+});
+test('cold restart recovers an already-cleared goal exactly once, and mode switching invalidates stale clear timer',()=>{
+  const cold=fixture({goalVersion:2,lines:4});cold.advance(700);
+  assert.equal(cold.game.state().level,2);
+  assert.equal(JSON.parse(cold.ls.getItem('brickdrop.state.classic')).level,2);
+  assert.equal(cold.game.state().linesThisLevel,0);
+  const f=fixture({firstRow7:true,goalVersion:2,lines:1});f.click(f.els.get('splashScreen'));f.advance(700);
+  f.pointer(f.slots[0],320,178);f.events.emit('pointerup',{pointerId:1,clientX:320,clientY:178});
+  f.click(f.els.get('modesBtn'));f.click(f.modes[1]);f.advance(1000);
+  assert.equal(f.game.state().gameMode,'zen');
+  assert.equal(f.game.state().score,0);
+  const saved=JSON.parse(f.ls.getItem('brickdrop.state.classic'));
+  assert.equal(saved.score,11);assert.equal(saved.linesThisLevel,2);
+});
+test('illustrated scene identity uses three scoped original worlds and reduced-motion switches immediately',()=>{
+  const snow=fixture({level:1,reduced:true});assert.equal(snow.doc.body.getAttribute('data-scene'),'snow');
+  assert.equal(snow.els.get('environmentName').textContent,'SNOW RIDGE');
+  const jungle=fixture({level:8,reduced:true});assert.equal(jungle.doc.body.getAttribute('data-scene'),'jungle');
+  const lava=fixture({level:15,reduced:true});assert.equal(lava.doc.body.getAttribute('data-scene'),'volcano');
+  assert.match(lava.doc.body.style.backgroundImage,/env-volcano.jpg/);
+  snow.click(snow.els.get('modesBtn'));snow.click(snow.modes[1]);
+  assert.equal(snow.els.get('themeFade').style.backgroundImage,'');
+  assert.equal(snow.doc.body.getAttribute('data-scene'),'jungle');
+  assert.ok(html.includes('body::before{display:none!important;}'));
+});
+test('cancelled pointer does not place a piece and preserves the saved score',()=>{
+  const f=fixture({firstRow7:true});f.click(f.els.get('splashScreen'));f.advance(700);
+  f.pointer(f.slots[0],320,178);
+  f.events.emit('pointercancel',{type:'pointercancel',pointerId:1,clientX:320,clientY:178});
+  assert.equal(f.game.state().score,0);assert.equal(f.game.state().board[0].filter(Boolean).length,7);
+  assert.ok(f.game.state().tray[0]);
+});
+test('only QA gets explicit reward controls and setup state; declined result never grants life',async()=>{
+  const web=fixture({filled:64});await settleReward();
+  assert.equal(web.els.get('rewardInfo').style.display,'none');
+  assert.equal(web.els.get('rewardSetupBtn').style.display,'none');
+  const bridge=mockReward({...allowedTestStatus,enabled:false,consentReady:false,setupAvailable:true});
+  bridge.openPrivacySettings=()=>Promise.resolve({});
+  const qa=fixture({filled:64,bridge});await settleReward();
+  assert.equal(qa.els.get('watchAdBtn').style.display,'none');
+  assert.equal(qa.els.get('rewardSetupBtn').style.display,'');
+  assert.match(qa.els.get('rewardInfo').textContent,/unavailable/);
+  assert.equal(qa.game.state().continuesLeft,5);
+});
+test('native source uses local TTS voices and system haptics without forced vibration or Google calls',()=>{
+  const java=fs.readFileSync(path.join(base,'android/app/src/main/java/io/github/ellamachine/brickdrop/BrickFeedbackPlugin.java'),'utf8');
+  const manifest=fs.readFileSync(path.join(base,'android/app/src/main/AndroidManifest.xml'),'utf8');
+  assert.match(java,/voice.isNetworkConnectionRequired\(\)/);
+  assert.match(java,/KEY_FEATURE_NOT_INSTALLED/);
+  assert.match(java,/PHRASES.contains\(phrase\)/);
+  assert.match(java,/TextToSpeech.QUEUE_FLUSH/);
+  assert.match(java,/performHapticFeedback\(feedback\)/);
+  assert.ok(!java.includes('FLAG_IGNORE_GLOBAL_SETTING, HapticFeedbackConstants'));
+  assert.ok(!manifest.includes('android.permission.VIBRATE'));
+  assert.match(manifest,/android.intent.action.TTS_SERVICE/);
+});
+
+test('game over compares against the actual prior best, never tells new or tied best zero points short',()=>{
+  const fresh=fixture({filled:64,initialScore:321,initialBest:131});
+  assert.match(fresh.els.get('gameoverMsg').textContent,/NEW HIGH SCORE/);
+  assert.match(fresh.els.get('scoreDelta').textContent,/190 ABOVE/);
+  assert.equal(fresh.ls.getItem('brickdrop.best.classic'),'321');
+  const tie=fixture({filled:64,initialScore:321,initialBest:321});
+  assert.match(tie.els.get('scoreDelta').textContent,/BEST MATCHED/);
+  const first=fixture({filled:64,initialScore:12});
+  assert.match(first.els.get('gameoverMsg').textContent,/FIRST PERSONAL BEST/);
+});
+
+test('QA on an explicitly offline device has no test ad attempt, still offers ordinary free restart',async()=>{
+ const bridge=mockReward({...allowedTestStatus,setupAvailable:true});bridge.openPrivacySettings=()=>Promise.resolve({});
+ const f=fixture({filled:64,bridge,online:false});await settleReward();
+ assert.equal(f.els.get('watchAdBtn').style.display,'none');
+ assert.match(f.els.get('rewardInfo').textContent,/Offline.*Play again free/);
+ f.click(f.els.get('watchAdBtn'));await settleReward();
+ assert.equal(bridge.calls.length,0);assert.equal(f.game.state().continuesLeft,5);
+ f.click(f.els.get('restartBtn'));assert.equal(f.game.state().gameOver,false);
 });

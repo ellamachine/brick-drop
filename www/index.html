@@ -472,7 +472,7 @@
     display:none;
   }
   .level-pill-2.show{display:inline-block;}
-  body { transition: background-image 0.7s ease; }
+  body { transition: none; }
   .timed-display{
     position:absolute;top:6px;left:50%;transform:translateX(-50%);
     padding:5px 16px;border-radius:999px;
@@ -1004,6 +1004,25 @@
     .tray-row::before{content:"DRAG A PIECE · CLEAR FULL LINES";position:absolute;top:-21px;left:0;right:0;text-align:center;font-size:9px;font-weight:800;letter-spacing:.13em;color:#bcd3e9;pointer-events:none;}
   }
 
+  /* Illustrated seasonal worlds, no dotted/repeating backdrop. */
+  body::before{display:none!important;}
+  body{background-size:cover;background-position:center;background-repeat:no-repeat;background-attachment:fixed;}
+  #themeFade{background-position:center;background-repeat:no-repeat;background-size:cover;transition:opacity .5s ease;}
+  .scene-name{font-size:10px;font-weight:800;letter-spacing:.15em;color:#f3fbff;text-align:center;white-space:nowrap;text-shadow:0 2px 7px #06131f;}
+  .board-frame{background:rgba(6,13,26,.84);box-shadow:0 18px 45px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.18);}
+  .cell::before{background:rgba(212,231,252,.09)!important;background-image:none!important}
+  .tile.clearing{animation-duration:.34s!important;}
+  .cell.flash::after{animation-duration:.35s!important;}
+  .ring,.particle{animation-duration:.5s;}
+  .settings-card{max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain;}
+  .feedback-test{display:flex;align-items:center;gap:9px;margin:4px 0 9px;color:#cfdef0;font-size:11px;}
+  .feedback-test-btn{border:1px solid rgba(159,224,255,.35);background:#142c48;border-radius:9px;color:#e8f9ff;padding:8px 10px;font-size:10px;font-weight:850;white-space:nowrap;cursor:pointer;}
+  .feedback-test-btn:disabled{opacity:.55;cursor:default;}
+  .callout,.callout.combo,.callout.epic{animation:sceneCallout .9s ease-out forwards;text-shadow:0 2px 5px #061324,0 0 20px rgba(121,216,255,.35);-webkit-text-stroke:0;}
+  @keyframes sceneCallout{0%{opacity:0;transform:translate(-50%,-45%) scale(.94);}16%,70%{opacity:1;transform:translate(-50%,-50%) scale(1);}100%{opacity:0;transform:translate(-50%,-65%) scale(.98);}}
+  .float-text{animation-duration:1.12s;}
+  .reward-info{font-size:12px;line-height:1.4;color:#dcf0ff;text-align:center;}
+  @media (prefers-reduced-motion:reduce){.tile.clearing,.cell.flash::after,.ring,.particle{animation-duration:.001ms!important;}}
 </style>
 </head>
 <body>
@@ -1027,7 +1046,8 @@
 
 <div class="app">
   <div class="brandline">
-    <span class="brandmark">BRICK DROP</span>
+      <span id="environmentName" class="scene-name" aria-live="polite"></span>
+
     <div class="board-meter" id="boardMeter" role="progressbar" aria-label="Board occupied" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
       <span>BOARD</span><span id="boardPercent">0%</span><span class="board-meter-track" aria-hidden="true"><span class="board-meter-fill" id="boardMeterFill"></span></span>
     </div>
@@ -1083,7 +1103,9 @@
     <div class="final-row"><span>BEST</span><b id="finalBest">0</b></div>
     <div class="gameover-msg" id="gameoverMsg"></div>
     <button class="btn btn-ad" id="watchAdBtn" style="display:none">&#9654; WATCH TEST AD FOR ONE LIFE <span class="continues-count" id="continuesCount">&times;5</span></button>
-    <button class="btn btn-danger" id="restartBtn">END GAME</button>
+    <div class="reward-info" id="rewardInfo" role="status" style="display:none"></div>
+    <button type="button" class="feedback-test-btn" id="rewardSetupBtn" style="display:none">TEST AD PRIVACY</button>
+    <button class="btn btn-danger" id="restartBtn">PLAY AGAIN FREE</button>
     <button class="btn btn-share" id="shareBtn">&#128228; SHARE SCORE</button>
   </div>
 </div>
@@ -1173,6 +1195,7 @@
       <span class="vol-icon">&#128266;</span>
     </div>
 
+    <div class="feedback-test"><button type="button" class="feedback-test-btn" id="voiceTestBtn">TEST VOICE</button><span id="voiceStatus" role="status">Offline English voice</span></div>
     <div class="setting-row">
       <span class="setting-label">SHOW TUTORIAL AGAIN</span>
       <button class="icon-btn" id="showTutorialBtn" style="width:auto;padding:0 14px;">?</button>
@@ -1182,6 +1205,7 @@
       <label class="switch" id="hapticsSwitchWrap"><input type="checkbox" id="hapticsToggle"><span class="switch-slider"></span></label>
     </div>
 
+    <div class="feedback-test"><button type="button" class="feedback-test-btn" id="hapticsTestBtn">TEST HAPTICS</button><span id="hapticsStatus" role="status">Uses device touch feedback</span></div>
     <div class="setting-row" id="adPrivacyRow" style="display:none">
       <span class="setting-label">TEST AD PRIVACY <span id="adPrivacyState" style="display:block;letter-spacing:.06em;font-size:9px;margin-top:3px">OFF</span></span>
       <button type="button" class="icon-btn" id="adPrivacyBtn" aria-label="Open test ad privacy settings" style="width:auto;padding:0 10px;font-size:10px;font-weight:900;">OPEN</button>
@@ -1277,7 +1301,7 @@
     return 0;
   }
   function setBestFor(val, mode) { localStorage.setItem(bestKeyFor(mode), String(val)); }
-  var best = getBestFor();
+  var best = 0;
   var combo = 0;
   var gameOver = false;
   var animating = false;
@@ -1289,6 +1313,7 @@
   var scoreAnimId = 0;
   var masterMuted = localStorage.getItem('brickdrop.muted') === '1';
   var gameMode = localStorage.getItem('brickdrop.mode') || 'classic';
+  best = getBestFor();
   var zenSeconds = 0;
   var zenTimerId = null;
   var ZEN_AD_INTERVAL = 600;
@@ -1340,6 +1365,7 @@
   var timedTimerId = null;
   var level = 1;
   var linesThisLevel = 0;
+  var levelGoalVersion = 2;
   var timeLeft = 0;
   var timedInterval = null;
   var continuesLeft = 5;
@@ -1571,7 +1597,22 @@
       scheduleMusicLoop();
     } else if (!active && musicScheduled) stopMusic();
   }
+  function nativeFeedbackBridge() {
+    var cap = window.Capacitor;
+    if (!cap || typeof cap.isNativePlatform !== 'function' || !cap.isNativePlatform() ||
+        typeof cap.getPlatform !== 'function' || cap.getPlatform() !== 'android') return null;
+    var plugin = cap.Plugins && cap.Plugins.BrickFeedback;
+    return plugin && typeof plugin.speak === 'function' && typeof plugin.haptic === 'function' ? plugin : null;
+  }
+  function feedbackMessage(id, message) {
+    var target = document.getElementById(id);
+    if (target) target.textContent = message;
+  }
   function cancelVoice() {
+    var native = nativeFeedbackBridge();
+    if (native && typeof native.cancelVoice === 'function') {
+      try { Promise.resolve(native.cancelVoice()).catch(function () {}); } catch (e) {}
+    }
     try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
   }
 
@@ -1695,13 +1736,11 @@
   }
   function warmUpVoice(e) {
     if (_voiceUnlocked || !e || e.isTrusted === false || !settings.speechOn || masterMuted || document.hidden) return;
-    try {
-      var u = new SpeechSynthesisUtterance('');
-      u.volume = 0;
-      u.rate = 1;
-      window.speechSynthesis.speak(u);
-      _voiceUnlocked = true;
-    } catch (e) {}
+    _voiceUnlocked = true;
+    var native = nativeFeedbackBridge();
+    if (native && typeof native.prepareVoice === 'function') {
+      try { Promise.resolve(native.prepareVoice()).catch(function () {}); } catch (e) {}
+    } else loadVoices();
   }
   document.addEventListener('touchstart', warmUpVoice, { passive: true });
   document.addEventListener('touchend', warmUpVoice, { passive: true });
@@ -1736,49 +1775,57 @@
     speak(pickVoiceWord(category));
   }
 
-  function speak(text) {
-    if (!_audioUnlocked || document.hidden || !settings.speechOn || masterMuted) return;
-    if (!('speechSynthesis' in window)) return;
+  function speak(text, isTest) {
+    if (!_audioUnlocked || document.hidden || adInProgress || !settings.speechOn || masterMuted || settings.voiceVol <= 0) {
+      if (isTest) feedbackMessage('voiceStatus', 'Enable Voice, raise volume and unmute first.');
+      return;
+    }
+    var native = nativeFeedbackBridge();
+    if (native) {
+      try {
+        Promise.resolve(native.speak({phrase:text, volume:settings.voiceVol})).then(function (result) {
+          if (isTest) feedbackMessage('voiceStatus', result && result.ok ?
+            'Offline voice queued. Listen to check.' : 'Local English voice unavailable. Check Android text-to-speech settings.');
+        }).catch(function () { if (isTest) feedbackMessage('voiceStatus','Voice unavailable on this device.'); });
+      } catch (e) { if (isTest) feedbackMessage('voiceStatus','Voice unavailable on this device.'); }
+      return;
+    }
+    // Browser-only fallback: never choose network-backed voices.
     try {
+      var voices = (_voicesCached || window.speechSynthesis.getVoices()).filter(function (v) {
+        return v.localService === true && v.lang && v.lang.toLowerCase().indexOf('en') === 0;
+      });
+      if (!voices.length) throw new Error('No local English voice');
       window.speechSynthesis.cancel();
       var u = new SpeechSynthesisUtterance(text);
-      u.volume = (settings.voiceVol !== undefined ? settings.voiceVol : 0.75);
-      u.rate = 0.9;
-      u.pitch = 0.95;
-      var voices = _voicesCached || window.speechSynthesis.getVoices();
-      if (voices && voices.length > 0) {
-        var preferred = null;
-        var warmVoices = ['Samantha', 'Karen', 'Moira', 'Tessa', 'Alex', 'Daniel', 'Google UK English Female', 'Google US English'];
-        for (var p = 0; p < warmVoices.length && !preferred; p++) {
-          for (var w = 0; w < voices.length; w++) {
-            if (voices[w].name && voices[w].name.indexOf(warmVoices[p]) >= 0) {
-              preferred = voices[w];
-              break;
-            }
-          }
-        }
-        if (!preferred) {
-          for (var i = 0; i < voices.length; i++) {
-            if (voices[i].lang && voices[i].lang.indexOf('en') === 0) {
-              preferred = voices[i];
-              break;
-            }
-          }
-        }
-        if (preferred) u.voice = preferred;
+      u.voice = voices[0]; u.volume = settings.voiceVol; u.rate = .94; u.pitch = 1;
+      if (isTest) {
+        u.onstart = function () { feedbackMessage('voiceStatus','Local voice playing.'); };
+        u.onerror = function () { feedbackMessage('voiceStatus','Local voice unavailable.'); };
       }
       window.speechSynthesis.speak(u);
-    } catch (e) {}
+    } catch (e) { if (isTest) feedbackMessage('voiceStatus','No local English voice in this browser.'); }
   }
 
-  function haptic(pattern) {
-    if (!settings.hapticsOn) return;
-    ensureAudioActive();
-    // iOS: haptic fires automatically via the wrapping label tap.
-    // Android: use standard Vibration API.
-    if (navigator.vibrate) {
-      try { navigator.vibrate(pattern); } catch (e) {}
+  function haptic(pattern, isTest) {
+    if (!settings.hapticsOn || !_audioUnlocked || document.hidden || adInProgress) {
+      if (isTest) feedbackMessage('hapticsStatus','Enable Haptics first.');
+      return;
     }
+    var native = nativeFeedbackBridge();
+    if (native) {
+      try {
+        Promise.resolve(native.haptic({kind:Array.isArray(pattern) || pattern >= 25 ? 'strong' : 'tap'})).then(function (result) {
+          if (isTest) feedbackMessage('hapticsStatus', result && result.ok ?
+            'System accepted feedback. Check whether you felt it.' : 'System haptics disabled or unavailable.');
+        }).catch(function () { if (isTest) feedbackMessage('hapticsStatus','Haptics unavailable.'); });
+      } catch (e) { if (isTest) feedbackMessage('hapticsStatus','Haptics unavailable.'); }
+      return;
+    }
+    try {
+      var accepted = typeof navigator.vibrate === 'function' && navigator.vibrate(pattern);
+      if (isTest) feedbackMessage('hapticsStatus', accepted ? 'Browser accepted feedback. Check whether you felt it.' : 'Vibration unavailable.');
+    } catch (e) { if (isTest) feedbackMessage('hapticsStatus','Vibration unavailable.'); }
   }
 
   function todayStr() {
@@ -2098,7 +2145,7 @@
     try {
       localStorage.setItem('brickdrop.state.' + gameMode, JSON.stringify({
         board: board, tray: tray, hold: hold, score: score, combo: combo,
-        continuesLeft: continuesLeft, level: level, linesThisLevel: linesThisLevel,
+        continuesLeft: continuesLeft, level: level, linesThisLevel: linesThisLevel, levelGoalVersion: levelGoalVersion,
         dailyRngState: (gameMode === 'daily' ? dailyRngState : undefined)
       }));
     } catch (e) {}
@@ -2118,6 +2165,7 @@
       continuesLeft = (s.continuesLeft !== undefined) ? s.continuesLeft : 5;
       level = (s.level !== undefined) ? s.level : 1;
       linesThisLevel = (s.linesThisLevel !== undefined) ? s.linesThisLevel : 0;
+      levelGoalVersion = s.levelGoalVersion === 2 ? 2 : 1;
       if (gameMode === 'daily' && s.dailyRngState !== undefined) {
         dailyRngState = s.dailyRngState;
       }
@@ -2200,7 +2248,7 @@
       p.style.boxShadow = '0 0 8px ' + col;
       p.style.animationDelay = (Math.random() * 40) + 'ms';
       dragLayer.appendChild(p);
-      (function (node) { setTimeout(function () { node.remove(); }, 1900); })(p);
+      (function (node) { setTimeout(function () { node.remove(); }, 620); })(p);
     }
   }
 
@@ -2213,7 +2261,7 @@
     r.style.width = size + 'px';
     r.style.height = size + 'px';
     dragLayer.appendChild(r);
-    setTimeout(function () { r.remove(); }, 1900);
+    setTimeout(function () { r.remove(); }, 620);
   }
 
   var _lastShownMaterialCount = -1;
@@ -2231,15 +2279,17 @@
     _lastShownMaterialCount = mats.length;
   }
 
+  var activeCallout = null;
   function showCallout(text, kind) {
+    if (activeCallout) activeCallout.remove();
     var el = document.createElement('div');
     el.className = 'callout' + (kind ? ' ' + kind : '');
     el.textContent = text;
     var rect = boardEl.getBoundingClientRect();
     el.style.left = (rect.left + rect.width / 2) + 'px';
     el.style.top = (rect.top + rect.height / 2) + 'px';
-    dragLayer.appendChild(el);
-    setTimeout(function () { el.remove(); }, 3200);
+    dragLayer.appendChild(el); activeCallout = el;
+    setTimeout(function () { el.remove(); if (activeCallout === el) activeCallout = null; }, 940);
   }
 
   function floatScore(text, x, y, color) {
@@ -2250,7 +2300,7 @@
     el.style.top = y + 'px';
     el.style.color = color;
     dragLayer.appendChild(el);
-    setTimeout(function () { el.remove(); }, 3000);
+    setTimeout(function () { el.remove(); }, 1200);
   }
 
   function startDrag(e, source) {
@@ -2312,20 +2362,23 @@
     var rect = drag.boardRect;
     var col = Math.round((freeLeft - rect.left) / size);
     var row = Math.round((freeTop - rect.top) / size);
-    clearPreview();
+    var valid = canPlace(piece, row, col);
+    var key = row + ':' + col + ':' + valid;
+    var changed = drag.previewKey !== key;
+    if (changed) { clearPreview(); drag.previewKey = key; }
     drag.target = null;
 
     // BOARD PLACEMENT PRIORITY — wins over hold slot
-    if (canPlace(piece, row, col)) {
+    if (valid) {
       drag.target = { row: row, col: col };
-      showPreview(piece, row, col, true);
+      if (changed) showPreview(piece, row, col, true);
       drag.ghost.style.transform = 'translate(' + (rect.left + col * size) + 'px,' + (rect.top + row * size) + 'px)';
       holdSlot.classList.remove('drag-over');
       return;
     }
 
     var near = row > -piece.h - 1 && row < N + 1 && col > -piece.w - 1 && col < N + 1;
-    if (near && row >= -1 && col >= -1 && row <= N && col <= N) {
+    if (changed && near && row >= -1 && col >= -1 && row <= N && col <= N) {
       showPreview(piece, row, col, false);
     }
 
@@ -2350,6 +2403,8 @@
 
   function onPointerUp(e) {
     if (!drag || (e && e.pointerId !== drag.pointerId)) return;
+    var cancelled = e.type === 'pointercancel';
+    if (!cancelled && Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) moveDrag(e.clientX, e.clientY);
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('pointerup', onPointerUp);
     window.removeEventListener('pointercancel', onPointerUp);
@@ -2360,6 +2415,7 @@
     else traySlots[drag.idx].classList.remove('picked');
     var d = drag;
     drag = null;
+    if (cancelled) return;
 
     // Handle drop on hold slot (expanded hit zone for fingers)
     var overHold = false;
@@ -2525,8 +2581,8 @@
       animating = true;
       animateClear(lines, idxArr, function () {
         animating = false;
-        finishTurn();
-        if (gameMode === 'classic' || gameMode === 'daily') checkLevelUp();
+        if ((gameMode === 'classic' || gameMode === 'daily') && linesThisLevel >= linesRequiredForLevel(level)) checkLevelUp();
+        else finishTurn();
       });
     } else {
       combo = 0;
@@ -2538,15 +2594,22 @@
   }
 
   function animateClear(lines, indices, done) {
+    var clearedBoard = board, clearedMode = gameMode;
     indices.forEach(function (i) {
       board[Math.floor(i / N)][i % N] = null;
       cellEls[i].tile.classList.add('clearing');
     });
+    if (tray.every(function (p) { return p === null; }) &&
+        !((gameMode === 'classic' || gameMode === 'daily') && linesThisLevel >= linesRequiredForLevel(level))) {
+      newTray(); renderTray();
+    }
+    saveState();  // logical clear is durable before the visual transition
     setTimeout(function () {
+      if (board !== clearedBoard || gameMode !== clearedMode) return;
       indices.forEach(function (i) { cellEls[i].tile.classList.remove('clearing'); });
       renderBoard();
       done();
-    }, 1300);
+    }, reducedMotion() ? 0 : 360);
   }
 
   function finishTurn() {
@@ -2730,6 +2793,9 @@
   }
 
   function startLevel(lv) {
+    cancelRewardAttempt();
+    levelGoalVersion = 2;
+    campaignComplete = false;
     level = lv;
     linesThisLevel = 0;
     score = 0;
@@ -2782,7 +2848,9 @@
     haptic([40, 80, 40, 80, 120]);
   }
 
+  var CLASSIC_GOALS = [4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,24];
   function linesRequiredForLevel(lv) {
+    if (gameMode === 'classic' && levelGoalVersion === 2) return CLASSIC_GOALS[Math.max(0, Math.min(lv - 1, CLASSIC_GOALS.length - 1))];
     return getLevelConfig(lv).lines;
   }
 
@@ -2812,7 +2880,8 @@
     }
     el.classList.add('show');
     var req = linesRequiredForLevel(level);
-    el.textContent = 'LV ' + level + ' \u00b7 ' + linesThisLevel + '/' + req;
+    el.textContent = 'LV ' + level + ' \u00b7 ' + linesThisLevel + '/' + req + ' LINES';
+    el.setAttribute('aria-label', 'Level ' + level + ', ' + linesThisLevel + ' of ' + req + ' lines cleared');
   }
 
   function checkLevelUp() {
@@ -2821,92 +2890,61 @@
     triggerLevelUp();
   }
 
-  var LEVEL_THEMES = [
-    'radial-gradient(120% 80% at 50% 0%, #1b2350 0%, #0a0e1e 55%, #06080f 100%)',
-    'radial-gradient(120% 80% at 50% 0%, #0d3d44 0%, #062028 55%, #020f14 100%)',
-    'radial-gradient(120% 80% at 50% 0%, #163d1e 0%, #0a1e10 55%, #030d06 100%)',
-    'radial-gradient(120% 80% at 50% 0%, #4a1e0a 0%, #25100a 55%, #100506 100%)',
-    'radial-gradient(120% 80% at 50% 0%, #4a1a2d 0%, #25101a 55%, #10050a 100%)',
-    'radial-gradient(120% 80% at 50% 0%, #2d1a4a 0%, #150a25 55%, #08050f 100%)',
-    'radial-gradient(120% 80% at 50% 0%, #1a1a4a 0%, #0a0a25 55%, #05050f 100%)',
-    'radial-gradient(120% 80% at 50% 0%, #4a0a0a 0%, #250505 55%, #100202 100%)',
-    'radial-gradient(120% 80% at 50% 0%, #0a3d2d 0%, #051e15 55%, #020f08 100%)',
-    'radial-gradient(120% 80% at 50% 0%, #2a0a4a 0%, #150525 55%, #08020f 100%)',
-    'radial-gradient(120% 80% at 50% 0%, #4a3a0a 0%, #251c05 55%, #100d02 100%)',
-    'radial-gradient(120% 80% at 50% 0%, #0a0a0a 0%, #050505 55%, #020202 100%)'
-  ];
-  var ZEN_THEME = 'radial-gradient(120% 80% at 50% 0%, #0a3d3d 0%, #051e1e 55%, #020f0f 100%)';
-  var TIMED_THEME = 'radial-gradient(120% 80% at 50% 0%, #4a1e0a 0%, #250a05 55%, #100502 100%)';
-
-  var LEVEL_TEXTURES = ['snow','water','grass','sand','petals','ice','starlight','lava','dense-grass','starlight','sand','starlight'];
-
+  // Illustrations distinct from the puzzle itself. Keep a dark center and legible UI.
+  var ENVIRONMENTS = {
+    snow: {name:'SNOW RIDGE', palette:'#122d45', art:'assets/env-snow.jpg', tint:'rgba(5,19,38,.30)'},
+    jungle: {name:'EMERALD JUNGLE', palette:'#092e24', art:'assets/env-jungle.jpg', tint:'rgba(4,22,17,.27)'},
+    volcano: {name:'VOLCANIC VALLEY', palette:'#401c18', art:'assets/env-volcano.jpg', tint:'rgba(33,11,12,.30)'}
+  };
   var themeFadeTimer = null;
   var activeTheme = '';
   function applyLevelTheme() {
-    var bg, tex;
-    if (gameMode === 'zen') {
-      bg = ZEN_THEME;
-      tex = 'water';
-    } else if (gameMode === 'timed') {
-      bg = TIMED_THEME;
-      tex = 'lava';
-    } else {
-      var idx = Math.max(0, Math.min(level - 1, LEVEL_THEMES.length - 1));
-      bg = LEVEL_THEMES[idx];
-      tex = LEVEL_TEXTURES[idx] || 'starlight';
-    }
+    var key = gameMode === 'zen' ? 'jungle' : (gameMode === 'timed' ? 'volcano' :
+      ['snow','jungle','volcano'][Math.min(2, Math.floor((Math.max(1, level)-1)/7))]);
+    var scene = ENVIRONMENTS[key];
+    var bg = 'linear-gradient(180deg, '+scene.tint+', rgba(5,10,20,.46)), url("'+scene.art+'")';
     var prior = activeTheme;
     activeTheme = bg;
     var layer = document.getElementById('themeFade');
-    if (layer && prior && prior !== bg && !reducedMotion()) {
-      if (themeFadeTimer !== null) clearTimeout(themeFadeTimer);
-      layer.style.transition = 'none';
-      layer.style.backgroundImage = prior;
-      layer.style.opacity = '1';
-      void layer.offsetWidth;
-      layer.style.transition = '';
-      layer.style.opacity = '0';
-      themeFadeTimer = setTimeout(function () { layer.style.backgroundImage = ''; themeFadeTimer = null; }, 700);
+    if (themeFadeTimer !== null) { clearTimeout(themeFadeTimer); themeFadeTimer = null; }
+    if (layer) {
+      if (prior && prior !== bg && !reducedMotion()) {
+        layer.style.transition = 'none'; layer.style.backgroundImage = prior; layer.style.opacity = '1';
+        void layer.offsetWidth;
+        layer.style.transition = ''; layer.style.opacity = '0';
+        themeFadeTimer = setTimeout(function () { layer.style.backgroundImage = ''; themeFadeTimer = null; }, 520);
+      } else { layer.style.opacity = '0'; layer.style.backgroundImage = ''; }
     }
     document.body.style.backgroundImage = bg;
-    document.body.setAttribute('data-texture', tex);
+    document.body.style.backgroundColor = scene.palette;
+    document.body.setAttribute('data-scene', key);
+    document.body.setAttribute('data-texture', 'scene');
+    var title = document.getElementById('environmentName');
+    if (title) title.textContent = scene.name;
   }
 
   function triggerLevelUp() {
     animating = true;
-    var wasNewProgress = (level >= unlockedLevel);
-    completedLevels[level] = true;
-    if (wasNewProgress && level < LEVEL_DEFS.length) {
-      unlockedLevel = level + 1;
-    }
+    var clearedLevel = level, modeAtClear = gameMode;
+    var wasNewProgress = (clearedLevel >= unlockedLevel);
+    completedLevels[clearedLevel] = true;
+    if (wasNewProgress && clearedLevel < LEVEL_DEFS.length) unlockedLevel = clearedLevel + 1;
     saveLevelProgress();
-    applyLevelTheme();
-    sfx.excellent(3);
-    haptic([30, 50, 30, 50, 100]);
-    showCallout('LEVEL ' + level + ' CLEAR!', 'epic');
-    speak('Level clear');
-    var nextLevel = level + 1;
+    sfx.excellent(3); haptic([30, 50, 30, 50, 100]);
+    showCallout('LEVEL ' + clearedLevel + ' CLEAR!', 'epic'); speak('Level clear');
+    if (clearedLevel >= LEVEL_DEFS.length) { saveState(); showCampaignComplete(); return; }
+    level = clearedLevel + 1;
+    levelGoalVersion = 2;
     linesThisLevel = 0;
-    updateLevelPill2();
+    board = Array.from({ length: N }, function () { return new Array(N).fill(null); });
+    var nextBoard = board;
+    renderBoard(); newTray(); renderTray(); renderHold();
+    updateLevelPill2(); applyLevelTheme(); updateMusicTension(); saveState();
     setTimeout(function () {
-      if (level >= LEVEL_DEFS.length) {
-        showCampaignComplete();
-        return;
-      }
-      level = nextLevel;
-      linesThisLevel = 0;
-      board = Array.from({ length: N }, function () { return new Array(N).fill(null); });
-      renderBoard();
-      newTray();
-      renderTray();
-      renderHold();
-      updateLevelPill2();
-      applyLevelTheme();
-      saveState();
+      if (board !== nextBoard || gameMode !== modeAtClear || level !== clearedLevel + 1) return;
       if (wasNewProgress) showCallout('LEVEL ' + level, 'combo');
-      maybeShowMaterialUnlock();
-      animating = false;
-    }, 1500);
+      maybeShowMaterialUnlock(); animating = false;
+    }, reducedMotion() ? 0 : 580);
   }
 
   function startTimedTimer() {
@@ -2961,6 +2999,7 @@
     sfx.over();
     speakRandom('timeUp');
     haptic([40, 60, 40, 60, 100]);
+    var previousBest = best;
     if (score > best) {
       best = score;
       setBestFor(best);
@@ -2970,8 +3009,10 @@
     document.getElementById('finalBest').textContent = best;
     var titleEl = document.querySelector('#overlay .card-title');
     if (titleEl) titleEl.textContent = 'TIME UP!';
+    setGameoverMessage(previousBest);
     updateContinuesDisplay();
-    setTimeout(function () { overlay.classList.add('show'); }, 320);
+    var endedBoard = board, endedMode = gameMode;
+    setTimeout(function () { if (gameOver && board === endedBoard && gameMode === endedMode) overlay.classList.add('show'); }, 220);
   }
 
   function checkGameOver() {
@@ -2992,6 +3033,7 @@
     speakRandom('gameOver');
     haptic([40, 60, 40, 60, 100]);
 
+    var previousBest = best;
     if (score > best) {
       best = score;
       setBestFor(best);
@@ -2999,9 +3041,10 @@
     updateHUD(false);
     document.getElementById('finalScore').textContent = score;
     document.getElementById('finalBest').textContent = best;
-    setGameoverMessage();
+    setGameoverMessage(previousBest);
     updateContinuesDisplay();
-    setTimeout(function () { overlay.classList.add('show'); }, 320);
+    var endedBoard = board, endedMode = gameMode;
+    setTimeout(function () { if (gameOver && board === endedBoard && gameMode === endedMode) overlay.classList.add('show'); }, 220);
   }
 
   function restart() {
@@ -3029,6 +3072,7 @@
     tray = [null, null, null];
     hold = null;
     linesThisLevel = 0;
+    levelGoalVersion = 2;
     continuesLeft = 5;
     campaignComplete = false;
     if (gameMode === 'timed') {
@@ -3049,6 +3093,9 @@
     renderTray();
     renderHold();
     updateHUD(false);
+    updateLevelPill2(); applyLevelTheme(); updateMusicTension(); saveState();
+    if (gameMode === 'timed') startTimedTimer();
+    if (gameMode === 'zen') startZenTimer();
     layout();
   }
 
@@ -3074,7 +3121,7 @@
     sfxToggle.checked = settings.sfxOn;
     musicToggle.checked = settings.musicOn;
     speechToggle.checked = settings.speechOn;
-    var hapticsOK = (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function');
+    var hapticsOK = !!nativeFeedbackBridge() || (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function');
     hapticsToggle.checked = hapticsOK ? settings.hapticsOn : false;
     sfxVol.value = Math.round(settings.sfxVol * 100);
     musicVol.value = Math.round(settings.musicVol * 100);
@@ -3091,29 +3138,28 @@
     if (settings.hapticsOn) haptic(20);
   });
 
-  // Detect haptic capability and gray out toggle if unsupported
-  var hapticsSupported = (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function');
+  // Native capability is independent of the WebView vibration API. Never erase a saved preference.
+  var hapticsSupported = !!nativeFeedbackBridge() || (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function');
   if (!hapticsSupported) {
-    var hRow = document.getElementById('hapticsRow');
     var hLabel = document.getElementById('hapticsLabel');
-    var hWrap = document.getElementById('hapticsSwitchWrap');
-    if (hRow) hRow.classList.add('disabled');
-    if (hWrap) hWrap.classList.add('disabled');
-    if (hLabel) hLabel.textContent = 'HAPTICS (NOT SUPPORTED ON THIS DEVICE)';
-    if (hapticsToggle) {
-      hapticsToggle.checked = false;
-      hapticsToggle.disabled = true;
-      settings.hapticsOn = false;
-      saveSettings();
-    }
+    if (hLabel) hLabel.textContent = 'HAPTICS (UNAVAILABLE)';
+    hapticsToggle.disabled = true;
   }
+  document.getElementById('voiceTestBtn').addEventListener('click', function (e) {
+    if (e.isTrusted === false) return;
+    unlockAudioOnce(e); speak('Well done', true);
+  });
+  document.getElementById('hapticsTestBtn').addEventListener('click', function (e) {
+    if (e.isTrusted === false) return;
+    unlockAudioOnce(e); haptic(30, true);
+  });
   sfxVol.addEventListener('input', function () { settings.sfxVol = parseInt(sfxVol.value, 10) / 100; saveSettings(); updateMusicGain(); });
   musicVol.addEventListener('input', function () {
     settings.musicVol = parseInt(musicVol.value, 10) / 100; saveSettings(); updateMusicGain();
   });
   if (voiceVol) {
     voiceVol.addEventListener('input', function () {
-      settings.voiceVol = parseInt(voiceVol.value, 10) / 100; saveSettings();
+      settings.voiceVol = parseInt(voiceVol.value, 10) / 100; saveSettings(); if (settings.voiceVol <= 0) cancelVoice();
     });
   }
 
@@ -3198,6 +3244,7 @@
     // 4. Stop any running timers from the old mode
     zenSeconds = 0;
     stopZenTimer();
+    stopTimedTimer();
 
     // 5. Reset transient UI
     overlay.classList.remove('show');
@@ -3219,6 +3266,7 @@
     gameOver = false;
     animating = false;
     continuesLeft = 5;
+    level = 1; linesThisLevel = 0; levelGoalVersion = 2;
 
     // 7. Load the NEW mode's saved state (Option A — save/restore)
     if (loadState() === false) {
@@ -3309,23 +3357,27 @@
     updateMusicGain();
   });
 
-  function setGameoverMessage() {
+  function setGameoverMessage(prevBest) {
     var msgEl = document.getElementById('gameoverMsg');
     var deltaEl = document.getElementById('scoreDelta');
     if (!msgEl || !deltaEl) return;
 
-    var prevBest = best;
-    var beat = score > prevBest && prevBest > 0;
+    var beat = score > prevBest;
     var isFirst = prevBest === 0;
-    var close = !beat && prevBest > 0 && score >= prevBest * 0.85;
+    var tied = score === prevBest && score > 0;
+    var close = !beat && !tied && prevBest > 0 && score >= prevBest * 0.85;
     var msg = '';
     var msgClass = '';
 
     if (beat) {
-      msg = '\ud83c\udfc6 NEW HIGH SCORE! You\u2019re on fire!';
+      msg = isFirst ? '\ud83c\udfc6 FIRST PERSONAL BEST!' : '\ud83c\udfc6 NEW HIGH SCORE! You\u2019re on fire!';
       msgClass = 'best';
-      deltaEl.textContent = '+' + (score - prevBest) + ' ABOVE YOUR BEST';
+      deltaEl.textContent = isFirst ? 'PERSONAL BEST' : '+' + (score - prevBest) + ' ABOVE YOUR BEST';
       deltaEl.className = 'score-delta beat';
+    } else if (tied) {
+      msg = '\u2b50 You matched your personal best!';
+      deltaEl.textContent = 'PERSONAL BEST MATCHED';
+      deltaEl.className = 'score-delta';
     } else if (close) {
       var gap = prevBest - score;
       msg = '\ud83d\udd25 So close! Just ' + gap + ' point' + (gap === 1 ? '' : 's') + ' from your best!';
@@ -3367,6 +3419,8 @@
 
   // Native-only bridge. Web and unapproved QA builds intentionally remain ad-free.
   var rewardAvailable = false;
+  var rewardNotice = "";
+  var rewardChecking = false;
   var rewardSetupAvailable = false;
   var rewardSetupBusy = false;
   var rewardStatusGeneration = 0;
@@ -3380,7 +3434,7 @@
     return plugin && typeof plugin.getStatus === 'function' && typeof plugin.requestLife === 'function' ? plugin : null;
   }
   function rewardEligible() {
-    return rewardAvailable && gameOver && !campaignComplete && continuesLeft > 0 &&
+    return rewardAvailable && navigator.onLine !== false && gameOver && !campaignComplete && continuesLeft > 0 &&
       (gameMode === 'classic' || gameMode === 'timed');
   }
   function setRewardControls() {
@@ -3388,6 +3442,20 @@
     if (!btn) return;
     btn.style.display = rewardEligible() ? '' : 'none';
     btn.disabled = !!rewardPending;
+    var eligibleMode = gameOver && !campaignComplete && continuesLeft > 0 && (gameMode === 'classic' || gameMode === 'timed');
+    var info = document.getElementById('rewardInfo');
+    var setup = document.getElementById('rewardSetupBtn');
+    if (info) {
+      info.style.display = rewardSetupAvailable && eligibleMode ? '' : 'none';
+      info.textContent = navigator.onLine === false ? 'Offline — test ad unavailable. Play again free.' : rewardPending ? 'Opening optional test ad…' : rewardChecking ? 'Checking test-ad availability…' :
+        rewardSetupBusy ? 'Review privacy settings…' : (rewardNotice || (rewardAvailable ?
+          'Optional test ad: earn one life, or play again free.' :
+          'Test ad unavailable until adult privacy setup is completed.'));
+    }
+    if (setup) {
+      setup.style.display = rewardSetupAvailable && eligibleMode && !rewardAvailable && navigator.onLine !== false ? '' : 'none';
+      setup.disabled = rewardSetupBusy || rewardChecking || !!rewardPending;
+    }
     document.getElementById('continuesCount').textContent = '\u00d7' + continuesLeft;
     var row = document.getElementById('adPrivacyRow');
     var privacyButton = document.getElementById('adPrivacyBtn');
@@ -3402,10 +3470,10 @@
     if (rewardPending || rewardSetupBusy) return;
     var generation = ++rewardStatusGeneration;
     rewardAvailable = false;
-    rewardSetupAvailable = false;
+    rewardChecking = true;
     setRewardControls();
     var native = nativeRewardBridge();
-    if (!native) return;
+    if (!native) { rewardSetupAvailable = false; rewardChecking = false; setRewardControls(); return; }
     try {
       var status = await native.getStatus();
       if (generation !== rewardStatusGeneration || rewardPending || rewardSetupBusy) return;
@@ -3418,14 +3486,17 @@
       rewardAvailable = false;
       rewardSetupAvailable = false;
     }
+    rewardChecking = false;
     setRewardControls();
   }
   async function openNativeAdPrivacy() {
     var native = nativeRewardBridge();
-    if (!native || !rewardSetupAvailable || rewardSetupBusy || rewardPending ||
+    if (!native || !rewardSetupAvailable || rewardSetupBusy || rewardPending || navigator.onLine === false ||
         typeof native.openPrivacySettings !== 'function') return;
     ++rewardStatusGeneration;
     rewardSetupBusy = true;
+    rewardChecking = false;
+    rewardNotice = '';
     rewardAvailable = false; // no offer while the native age/consent UI is open
     adInProgress = true;
     setRewardControls();
@@ -3441,11 +3512,15 @@
     refreshRewardStatus();
   }
   document.getElementById('adPrivacyBtn').addEventListener('click', openNativeAdPrivacy);
+  document.getElementById('rewardSetupBtn').addEventListener('click', openNativeAdPrivacy);
+  window.addEventListener('offline', setRewardControls);
+  window.addEventListener('online', refreshRewardStatus);
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden && !rewardPending && !rewardSetupBusy) refreshRewardStatus();
   });
   function cancelRewardAttempt() {
     var attempt = rewardPending;
+    rewardNotice = '';
     rewardPending = null;
     if (attempt) {
       adInProgress = false;
@@ -3463,6 +3538,7 @@
     var attempt = { id: 'brick-' + Date.now() + '-' + (++rewardSerial), mode: gameMode,
       board: board, score: score, remaining: continuesLeft };
     rewardPending = attempt;
+    rewardNotice = '';
     adInProgress = true;
     setRewardControls();
     updateMusicGain();
@@ -3478,6 +3554,8 @@
         result.earned === true && rewardEligible() && gameMode === attempt.mode &&
         board === attempt.board && score === attempt.score && continuesLeft === attempt.remaining) {
       applyEarnedLife();
+    } else {
+      rewardNotice = 'No life awarded. You can play again free.';
     }
     setRewardControls();
     refreshRewardStatus();
@@ -3625,7 +3703,7 @@
       level = 1;
       linesThisLevel = 0;
       var rBtn = document.getElementById('restartBtn');
-      if (rBtn) rBtn.textContent = 'END GAME';
+      if (rBtn) rBtn.textContent = 'PLAY AGAIN FREE';
     }
     restart();
     try { sfx.start(); } catch (e) {}
@@ -3641,9 +3719,6 @@
   document.addEventListener('dragstart', function (e) { e.preventDefault(); });
   document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
-  if ('speechSynthesis' in window) {
-    window.speechSynthesis.onvoiceschanged = function () {};
-  }
 
   function tutorialTargetRect(sel) {
     if (!sel) return null;
@@ -3779,6 +3854,7 @@
     checkDailyReset();
     if (gameMode === 'daily' && dailyAttemptsRemaining <= 0) {
       gameMode = 'classic';
+      best = getBestFor();
       localStorage.setItem('brickdrop.mode', 'classic');
     }
     if (gameMode === 'daily') dailyRngLocked = true;
@@ -3797,7 +3873,11 @@
     renderHold();
     updateHUD(false);
     updateContinuesDisplay();
-    checkGameOver();
+    if ((gameMode === 'classic' || gameMode === 'daily') && linesThisLevel >= linesRequiredForLevel(level)) checkLevelUp();
+    else {
+      if (tray.every(function (p) { return p === null; })) { newTray(); renderTray(); saveState(); }
+      checkGameOver();
+    }
     refreshRewardStatus();
     updateMusicTension();
     updateZenTimerDisplay();

@@ -1,8 +1,8 @@
 // Brick Drop's offline cache is scoped to this app, not other sites on the same origin.
 var SCOPE = new URL(self.registration.scope);
 var PREFIX = 'brickdrop-' + encodeURIComponent(SCOPE.pathname) + '-';
-var CACHE = PREFIX + 'v2.3-admob-qa-source';
-var ASSETS = ['','index.html','manifest.webmanifest','icon-192.png','icon-512.png','preview.png','icon.svg'].map(function(path) {
+var CACHE = PREFIX + 'v2.4-seasons-feedback';
+var ASSETS = ['','index.html','manifest.webmanifest','icon-192.png','icon-512.png','preview.png','icon.svg','assets/env-snow.jpg','assets/env-jungle.jpg','assets/env-volcano.jpg'].map(function(path) {
   return new URL(path, SCOPE).href;
 });
 
