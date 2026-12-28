@@ -16,6 +16,7 @@ public final class BrickRewardAdsPlugin extends Plugin {
 
     @PluginMethod public void getStatus(PluginCall call) { provider.getStatus(call); }
     @PluginMethod public void openPrivacySettings(PluginCall call) { provider.openPrivacySettings(call); }
+    @PluginMethod public void beginAutomaticPrivacy(PluginCall call) { provider.beginAutomaticPrivacy(call); }
     @PluginMethod public void requestLife(PluginCall call) { provider.requestLife(call); }
     @PluginMethod public void cancelAttempt(PluginCall call) { provider.cancelAttempt(call); }
 

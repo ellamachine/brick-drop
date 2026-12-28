@@ -3494,6 +3494,7 @@
   var rewardSetupAvailable = false;
   var rewardSetupBusy = false;
   var rewardStatusGeneration = 0;
+  var rewardAutoPrivacyOffered = false;
   var rewardPending = null;
   var rewardSerial = 0;
   function nativeRewardBridge() {
@@ -3507,12 +3508,16 @@
     return rewardAvailable && navigator.onLine !== false && gameOver && !campaignComplete && continuesLeft > 0 &&
       (gameMode === 'classic' || gameMode === 'timed');
   }
+  function automaticRewardPrivacyEligible() {
+    return gameOver && !campaignComplete && continuesLeft > 0 &&
+      (gameMode === 'classic' || gameMode === 'timed');
+  }
   function setRewardControls() {
     var btn = document.getElementById('watchAdBtn');
     if (!btn) return;
     btn.style.display = rewardEligible() ? '' : 'none';
     btn.disabled = !!rewardPending;
-    var eligibleMode = gameOver && !campaignComplete && continuesLeft > 0 && (gameMode === 'classic' || gameMode === 'timed');
+    var eligibleMode = automaticRewardPrivacyEligible();
     var info = document.getElementById('rewardInfo');
     var setup = document.getElementById('rewardSetupBtn');
     if (info) {
@@ -3551,6 +3556,15 @@
         status.consentReady === true && status.audienceApproved === true);
       rewardSetupAvailable = !!(status && status.testOnly === true && status.setupAvailable === true &&
         typeof native.openPrivacySettings === 'function');
+      if (rewardSetupAvailable && !rewardAvailable && !rewardAutoPrivacyOffered &&
+          automaticRewardPrivacyEligible() && navigator.onLine !== false && !document.hidden &&
+          status.automaticPrivacyAvailable === true &&
+          typeof native.beginAutomaticPrivacy === 'function') {
+        rewardAutoPrivacyOffered = true;
+        rewardChecking = false;
+        beginNativeAdPrivacy(native, true);
+        return;
+      }
     } catch (e) {
       if (generation !== rewardStatusGeneration) return;
       rewardAvailable = false;
@@ -3563,6 +3577,9 @@
     var native = nativeRewardBridge();
     if (!native || !rewardSetupAvailable || rewardSetupBusy || rewardPending || navigator.onLine === false ||
         typeof native.openPrivacySettings !== 'function') return;
+    await beginNativeAdPrivacy(native, false);
+  }
+  async function beginNativeAdPrivacy(native, automatic) {
     ++rewardStatusGeneration;
     rewardSetupBusy = true;
     rewardChecking = false;
@@ -3574,7 +3591,8 @@
     cancelVoice();
     try {
       // No JS-supplied age, consent, app ID or ad unit. The native dialog makes the decision.
-      await native.openPrivacySettings();
+      if (automatic) await native.beginAutomaticPrivacy();
+      else await native.openPrivacySettings();
     } catch (e) {}
     rewardSetupBusy = false;
     adInProgress = false;

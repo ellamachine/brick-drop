@@ -41,6 +41,7 @@ final class GoogleTestRewardProvider implements BrickRewardProvider {
     // The audience of the app is not the age of the individual. No age is supplied by JS.
     // Native age declaration is only held for this Activity/process; unknown/under 18 is off.
     private boolean ageResolved;
+    private boolean automaticPrivacyOffered;
     private boolean adultConfirmed;
     private boolean locallyOptedIn;
     private boolean consentFresh;
@@ -97,9 +98,30 @@ final class GoogleTestRewardProvider implements BrickRewardProvider {
         return consentAllowsRequests() && sdkReady;
     }
 
+    private boolean automaticPrivacyAvailable() {
+        return activityValid() && resumed && !ageResolved && !automaticPrivacyOffered &&
+                settingsCall == null && active == null;
+    }
+
     private com.getcapacitor.JSObject currentStatus() {
-        return BrickRewardProvider.status(activityValid(), readyForReward(),
+        com.getcapacitor.JSObject status = BrickRewardProvider.status(activityValid(), readyForReward(),
                 adultConfirmed, consentAllowsRequests());
+        status.put("automaticPrivacyAvailable", automaticPrivacyAvailable());
+        return status;
+    }
+
+    // The first eligible game-over is a natural pause. Do not show it again in this Activity.
+    // Native age, local opt-in and fresh UMP checks are still required, even on this path.
+    @Override public void beginAutomaticPrivacy(PluginCall call) {
+        onMain(() -> {
+            if (!automaticPrivacyAvailable()) {
+                call.resolve(currentStatus());
+                return;
+            }
+            automaticPrivacyOffered = true;
+            settingsCall = call;
+            showAgeRange(++settingsGeneration);
+        });
     }
 
     @Override public void getStatus(PluginCall call) {
@@ -157,7 +179,7 @@ final class GoogleTestRewardProvider implements BrickRewardProvider {
                                 if (which != 2) { declineAge(generation); return; }
                                 ageResolved = true;
                                 adultConfirmed = true;
-                                showOptions(generation);
+                                showOptIn(generation);
                             })
                     .setNegativeButton("Not now", (dialog, which) -> declineAge(generation))
                     .setOnCancelListener(dialog -> declineAge(generation))
@@ -181,7 +203,7 @@ final class GoogleTestRewardProvider implements BrickRewardProvider {
         final List<String> labels = new ArrayList<>();
         final List<Runnable> actions = new ArrayList<>();
         if (!readyForReward()) {
-            labels.add("Enable optional test ads");
+            labels.add("Review test ad privacy choices");
             actions.add(() -> showOptIn(generation));
         }
         if (privacyOptionsRequired()) {
@@ -217,10 +239,10 @@ final class GoogleTestRewardProvider implements BrickRewardProvider {
         if (!settingsCurrent(generation) || !adultConfirmed) return;
         try {
             ownedDialog = new AlertDialog.Builder(activity)
-                    .setTitle("Optional Google test ads")
-                    .setMessage("Enable non-personalized sample ads? Device-location permission is not requested. " +
-                            "The game is fully playable without ads. Google privacy choices may follow.")
-                    .setPositiveButton("Continue", (dialog, which) -> {
+                    .setTitle("Test ad privacy")
+                    .setMessage("Allow optional non-personalized sample ads for continuing a game? Device-location permission is not requested. " +
+                            "You may always play free without watching an ad. Google privacy choices may follow.")
+                    .setPositiveButton("Allow test ads", (dialog, which) -> {
                         if (!settingsCurrent(generation)) return;
                         locallyOptedIn = true;
                         refreshConsent(generation);
