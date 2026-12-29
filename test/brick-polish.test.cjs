@@ -41,7 +41,7 @@ class El extends Events {
     return {...r,right:r.left+r.width,bottom:r.top+r.height};
   }
 }
-function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null,feedback=null,mode='classic',dailyState=null,level=1,lines=0,goalVersion=undefined,initialScore=0,initialBest=0,online=true,settingsSeed=null,webVoice=null}={}) {
+function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null,feedback=null,mode='classic',dailyState=null,level=1,lines=0,goalVersion=undefined,initialScore=0,initialBest=0,online=true,settingsSeed=null,webVoice=null,initialState=null,otherModeStates=null}={}) {
   let ms=0,timerSerial=0;
   const timers=new Map();
   const setTimeoutSim=(fn,delay=0)=>{let id=++timerSerial;timers.set(id,{fn,at:ms+Number(delay),period:0});return id;};
@@ -77,6 +77,8 @@ function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null
   const ls=storage({'brickdrop.tutorialDone':'1','brickdrop.muted':muted?'1':'0','brickdrop.mode':mode,['brickdrop.best.'+mode]:String(initialBest),['brickdrop.state.'+mode]:JSON.stringify({board:state,tray:[one,one,one],hold:null,score:initialScore,combo:0,continuesLeft:5,level,linesThisLevel:lines,levelGoalVersion:goalVersion})});
   if(dailyState)ls.setItem('brickdrop.daily',JSON.stringify(dailyState));
   if(settingsSeed)ls.setItem('brickdrop.settings',JSON.stringify(settingsSeed));
+  if(initialState)ls.setItem('brickdrop.state.'+mode,JSON.stringify(initialState));
+  if(otherModeStates)for(const [key,value] of Object.entries(otherModeStates))ls.setItem('brickdrop.state.'+key,JSON.stringify(value));
   const audio={contexts:0,starts:[],stops:[],gains:[],nodes:[]};
   class Param {
     constructor(v=0) {this.value=v;this.ops=[];}
@@ -116,11 +118,12 @@ function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null
     sandbox.fetch=(url,opts)=>webVoice.fetch(url,opts);
     sandbox.atob=value=>Buffer.from(value,'base64').toString('binary');
   } else delete AudioCtx.prototype.decodeAudioData;
+  sandbox.confirm=()=>true;
   if(bridge||feedback)sandbox.Capacitor={isNativePlatform:()=>true,getPlatform:()=> 'android',Plugins:{BrickRewardAds:bridge,BrickFeedback:feedback}};
   sandbox.window=sandbox;
   const context=vm.createContext(sandbox);
   // Only test-time inspection of state. The production HTML contains no test hook.
-  const entry=scripts[0].replace('  boot();\n})();','  boot();\n  globalThis.gameTest = {state:()=>({score,board,tray,hold,gameMode,animating,musicBar,musicScheduled,musicTension,voices:musicVoices.size,settings,masterMuted,gameOver,continuesLeft,adInProgress,dailyAttemptsRemaining,level,linesThisLevel,levelGoalVersion}), updateMusicGain, applyLevelTheme, scheduleMusicLoop};\n})();');
+  const entry=scripts[0].replace('  boot();\n})();','  boot();\n  globalThis.gameTest = {state:()=>({score,board,tray,hold,gameMode,animating,musicBar,musicScheduled,musicTension,voices:musicVoices.size,settings,masterMuted,gameOver,continuesLeft,adInProgress,dailyAttemptsRemaining,level,linesThisLevel,levelGoalVersion,timedSeconds,zenSeconds,campaignComplete,home:homeIsOpen(),hapticsHardware,voiceActive:!!voiceSource,celebration:activeLevelCelebration}), updateMusicGain, applyLevelTheme, scheduleMusicLoop, speak, haptic, handleGameBack};\n})();');
   assert.notEqual(entry,scripts[0]);
   vm.runInContext(entry,context,{filename:'index.html:inline'});
   scripts.slice(1).forEach((s,i)=>vm.runInContext(s,context,{filename:'index.html:script'+i}));
@@ -256,7 +259,7 @@ test('service worker precaches scoped assets, preserves unrelated caches and onl
   vm.runInContext(fs.readFileSync(path.join(base,'sw.js'),'utf8'),context);
   let promise;
   events.get('install')({waitUntil:p=>promise=p});await promise;
-  assert.ok(cacheName.endsWith('v2.9-age-choice-direct-watch'));assert.equal(assets.length,17);assert.ok(assets.includes(scope+'assets/voice-bank.json'));assert.ok(assets.includes(scope+'assets/voice-license.txt')); for(const name of ["snow","jungle","volcano","spring","summer","autumn","desert","cosmos"]) assert.ok(assets.includes(scope+"assets/env-"+name+".jpg"));assert.ok(assets.every(u=>u.startsWith(scope)));assert.ok(assets.includes(scope+'index.html'));
+  assert.ok(cacheName.endsWith('v3.0-home-celebration'));assert.equal(assets.length,17);assert.ok(assets.includes(scope+'assets/voice-bank.json'));assert.ok(assets.includes(scope+'assets/voice-license.txt')); for(const name of ["snow","jungle","volcano","spring","summer","autumn","desert","cosmos"]) assert.ok(assets.includes(scope+"assets/env-"+name+".jpg"));assert.ok(assets.every(u=>u.startsWith(scope)));assert.ok(assets.includes(scope+'index.html'));
   events.get('activate')({waitUntil:p=>promise=p});await promise;
   assert.deepEqual(removed.sort(),['brickdrop-v1','brickdrop-%2Fbrick-drop%2F-v2.3-admob-qa-source','brickdrop-%2Fbrick-drop%2F-v2.4-seasons-feedback'].sort());
   function dispatch(url,mode='cors',method='GET'){let response;events.get('fetch')({request:{url,mode,method},respondWith:p=>response=p});return response;}
@@ -380,7 +383,7 @@ test('QA source isolation: sample IDs only, SDK-free default/release, native age
   assert.ok(gradle.includes("providers.gradleProperty('brickAdmobQa').getOrElse('false') == 'true'"));
   assert.ok(gradle.includes("java.srcDirs = brickAdmobQa ? ['src/admobQa/java'] : ['src/debug/java']"));
   assert.ok(gradle.includes("java.srcDirs = ['src/release/java']"));
-  assert.ok(gradle.includes('applicationIdSuffix ".admobqavoice2"'));
+  assert.ok(gradle.includes('applicationIdSuffix ".admobqavoice3"'));
   assert.ok(gradle.includes("debugImplementation 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0'"));
   assert.ok(gradle.includes("debugImplementation 'com.google.android.ump:user-messaging-platform:4.0.0'"));
   assert.ok(!current.includes('com.google.android.gms.ads.APPLICATION_ID'));
@@ -401,56 +404,46 @@ test('QA source isolation: sample IDs only, SDK-free default/release, native age
   // Source assertions only. No Gradle/JVM compiled or ad requested by this Node test.
 });
 
-test('native feedback uses actual Settings and gesture entry, respects mute, visibility and independent haptics toggle', async()=>{
+test('native feedback remains controlled by actual Settings without visible test diagnostics', async()=>{
   const calls=[];
   const feedback={
     prepareVoice:()=>{calls.push(['prepare']);return Promise.resolve({ok:true});},
-    speak:arg=>{calls.push(['speak',arg]);return Promise.resolve({ok:true,state:'queued-offline-voice'});},
+    speak:arg=>{calls.push(['speak',arg]);return Promise.resolve({ok:true,state:'playing-bundled-voice'});},
     cancelVoice:()=>{calls.push(['cancel']);return Promise.resolve({ok:true});},
-    haptic:arg=>{calls.push(['haptic',arg]);return Promise.resolve({ok:true,state:'system-accepted'});}
+    haptic:arg=>{calls.push(['haptic',arg]);return Promise.resolve({ok:true,state:'system-accepted'});},
+    getStatus:()=>Promise.resolve({hapticsAvailable:true})
   };
-  const f=fixture({feedback});await settleReward();
+  const f=fixture({feedback,firstRow7:true});await settleReward();
   assert.equal(calls.length,0,'no voice or haptic on boot');
+  assert.equal(f.els.has('voiceTestBtn'),false);assert.equal(f.els.has('hapticsTestBtn'),false);
   f.click(f.els.get('splashScreen'));f.advance(700);
   assert.equal(calls.filter(c=>c[0]==='prepare').length,1);
-  f.click(f.els.get('settingsBtn'));
-  f.click(f.els.get('voiceTestBtn'));f.click(f.els.get('hapticsTestBtn'));await settleReward();
-  assert.deepEqual(JSON.parse(JSON.stringify(calls.filter(c=>c[0]==='speak').at(-1)[1])),{phrase:'Well done',volume:.75});
-  assert.match(f.els.get('voiceStatus').textContent,/playing.*Listen/i);
-  assert.equal(calls.filter(c=>c[0]==='haptic').at(-1)[1].kind,'strong');
-  assert.match(f.els.get('hapticsStatus').textContent,/Check whether you felt/i);
+  f.click(f.els.get('settingsBtn'));await settleReward();
+  assert.equal(f.els.get('hapticsRow').style.display,'');assert.equal(f.els.get('speechToggle').checked,true);
+  f.click(f.els.get('closeSettingsBtn'));
+  // Actual clear calls the same original voice/haptic event method.
+  f.pointer(f.slots[0],320,178);f.events.emit('pointerup',{pointerId:1,clientX:320,clientY:178});f.advance(360);
+  await settleReward();assert.ok(calls.some(c=>c[0]==='speak'));assert.ok(calls.some(c=>c[0]==='haptic'));
   f.click(f.els.get('muteBtn'));await settleReward();
   const spoken=calls.filter(c=>c[0]==='speak').length;
-  f.click(f.els.get('voiceTestBtn'));await settleReward();
-  assert.equal(calls.filter(c=>c[0]==='speak').length,spoken);
+  f.game.speak('Well done');await settleReward();assert.equal(calls.filter(c=>c[0]==='speak').length,spoken);
   assert.ok(calls.find(c=>c[0]==='cancel'));
   f.click(f.els.get('muteBtn'));
-  const vr=f.els.get('voiceVol');vr.value='0';vr.emit('input');
-  f.click(f.els.get('voiceTestBtn'));await settleReward();
+  const vr=f.els.get('voiceVol');vr.value='0';vr.emit('input');f.game.speak('Well done');await settleReward();
   assert.equal(calls.filter(c=>c[0]==='speak').length,spoken);
-  vr.value='50';vr.emit('input');
-  f.doc.hidden=true;f.doc.emit('visibilitychange');
-  f.click(f.els.get('voiceTestBtn'));await settleReward();
+  vr.value='50';vr.emit('input');f.doc.hidden=true;f.doc.emit('visibilitychange');f.game.speak('Well done');await settleReward();
   assert.equal(calls.filter(c=>c[0]==='speak').length,spoken);
   f.doc.hidden=false;f.doc.emit('visibilitychange');
-  const ht=f.els.get('hapticsToggle');ht.checked=false;ht.emit('change');
-  const vibrations=calls.filter(c=>c[0]==='haptic').length;
-  f.click(f.els.get('hapticsTestBtn'));await settleReward();
-  assert.equal(calls.filter(c=>c[0]==='haptic').length,vibrations);
-  assert.match(f.els.get('hapticsStatus').textContent,/Enable Haptics/);
+  const ht=f.els.get('hapticsToggle');ht.checked=false;ht.emit('change');const vibrations=calls.filter(c=>c[0]==='haptic').length;
+  f.game.haptic(30);await settleReward();assert.equal(calls.filter(c=>c[0]==='haptic').length,vibrations);
 });
-test('native offline voice unavailable and system haptics disabled remain honest and do not fabricate success',async()=>{
-  const feedback={
-    prepareVoice:()=>Promise.resolve({ok:false,state:'offline-voice-unavailable'}),
-    speak:()=>Promise.resolve({ok:false,state:'offline-voice-unavailable'}),
-    haptic:()=>Promise.resolve({ok:false,state:'system-disabled-or-unavailable'}),
-    cancelVoice:()=>Promise.resolve({ok:true})
-  };
-  const f=fixture({feedback});f.click(f.els.get('splashScreen'));
-  f.click(f.els.get('settingsBtn'));f.click(f.els.get('voiceTestBtn'));f.click(f.els.get('hapticsTestBtn'));
-  await settleReward();
-  assert.match(f.els.get('voiceStatus').textContent,/unavailable/);
-  assert.match(f.els.get('hapticsStatus').textContent,/disabled or unavailable/);
+test('unsupported native vibration hardware hides haptics without changing saved preference',async()=>{
+  const feedback={prepareVoice:()=>Promise.resolve({ok:false}),speak:()=>Promise.resolve({ok:false}),
+    haptic:()=>Promise.resolve({ok:false,state:'no-vibration-hardware'}),cancelVoice:()=>Promise.resolve({ok:true}),
+    getStatus:()=>Promise.resolve({hapticsAvailable:false})};
+  const f=fixture({feedback});f.click(f.els.get('splashScreen'));f.click(f.els.get('settingsBtn'));await settleReward();
+  assert.equal(f.els.get('hapticsRow').style.display,'none');assert.equal(f.els.get('hapticsToggle').disabled,true);
+  assert.equal(f.game.state().settings.hapticsOn,true);assert.equal(f.els.has('hapticsStatus'),false);
 });
 test('Classic new pacing is monotonic, legacy saved target is preserved and daily target unchanged',()=>{
   const next=fixture({firstRow7:true,lines:3,goalVersion:2}); next.advance(100);
@@ -729,7 +722,9 @@ test('native chooser stores coarse local selection only and does not request con
   const qa=fs.readFileSync(path.join(base,'android/app/src/admobQa/java/io/github/ellamachine/brickdrop/GoogleTestRewardProvider.java'),'utf8');
   assert.match(qa,/audience != BrickAudienceChoice.UNSET/);
   assert.match(qa,/preferences.edit\(\).putString\("audience", selected.name\(\)\).commit\(\)/);
-  assert.match(qa,/Skip — play without ads/);
+  assert.match(qa,/Prefer not to say/);
+  assert.doesNotMatch(qa,/Skip — play without ads/);
+  assert.match(qa,/setOnCancelListener\(dialog -> storeAudience\(generation, BrickAudienceChoice.UNKNOWN\)\)/);
   assert.match(qa,/invalidateConsent\(\);[\s\S]+?adultConfirmed = audience.allowsAdultAds/);
   assert.match(qa,/!adultConfirmed \|\| adsDisabled \|\| !locallyOptedIn/);
   assert.match(qa,/loadAndShowConsentFormIfRequired/);
@@ -755,16 +750,16 @@ test('voice bank covers every exact existing phrase and each clip has MP3 frames
  }
 });
 
-test('browser voice TEST uses bundled bank only after trusted touch and plays one decoded clip',async()=>{
+test('browser voice harness uses bundled bank only after trusted touch and plays one decoded clip',async()=>{
  const calls=[],bank=JSON.parse(fs.readFileSync(path.join(base,'assets/voice-bank.json'),'utf8'));
  const webVoice={fetch:(url,opts)=>{calls.push(['fetch',url,opts]);return Promise.resolve({ok:true,json:()=>Promise.resolve(bank)});},decode:bytes=>{calls.push(['decode',Buffer.from(bytes).length]);return Promise.resolve({duration:1});}};
  const f=fixture({webVoice});assert.equal(calls.length,0);
- f.click(f.els.get('splashScreen'));f.click(f.els.get('voiceTestBtn'));for(let i=0;i<8;i++)await settleReward();
+ f.click(f.els.get('splashScreen'));f.game.speak('Well done');for(let i=0;i<8;i++)await settleReward();
  assert.equal(calls.filter(c=>c[0]==='fetch').length,1);
  assert.equal(calls[0][1],'assets/voice-bank.json');
  assert.equal(calls.filter(c=>c[0]==='decode').length,1);
- assert.match(f.els.get('voiceStatus').textContent,/Built-in voice playing/);
- f.click(f.els.get('voiceTestBtn'));for(let i=0;i<5;i++)await settleReward();
+ assert.equal(f.game.state().voiceActive,true);
+ f.game.speak('Well done');for(let i=0;i<5;i++)await settleReward();
  assert.equal(calls.filter(c=>c[0]==='decode').length,1,'decoded clip reused');
  f.click(f.els.get('muteBtn'));assert.ok(f.audio.stops.length>0);
 });
@@ -774,13 +769,74 @@ test('native failure falls back to built-in web clip; mute or hide while pending
  for(const suppress of ['none','mute','hide']){
   let finishDecode;const webVoice={fetch:()=>Promise.resolve({ok:true,json:()=>Promise.resolve(bank)}),decode:()=>new Promise(resolve=>{finishDecode=resolve;})};
   const feedback={prepareVoice:()=>Promise.resolve({ok:true}),speak:()=>Promise.resolve({ok:false,state:'bundled-voice-error'}),cancelVoice:()=>Promise.resolve({ok:true}),haptic:()=>Promise.resolve({ok:false,state:'no-vibration-hardware'})};
-  const f=fixture({feedback,webVoice});f.click(f.els.get('splashScreen'));f.click(f.els.get('hapticsTestBtn'));await settleReward();
-  assert.match(f.els.get('hapticsStatus').textContent,/No vibration hardware; visual and sound effects/);
-  f.click(f.els.get('voiceTestBtn'));for(let i=0;i<8;i++)await settleReward();assert.equal(typeof finishDecode,'function');
+  const f=fixture({feedback,webVoice});f.click(f.els.get('splashScreen'));f.game.haptic(30);await settleReward();
+  assert.equal(f.els.get('hapticsRow').style.display,'none');
+  f.game.speak('Well done');for(let i=0;i<8;i++)await settleReward();assert.equal(typeof finishDecode,'function');
   if(suppress==='mute')f.click(f.els.get('muteBtn'));
   if(suppress==='hide'){f.doc.hidden=true;f.doc.emit('visibilitychange');}
   finishDecode({duration:1});for(let i=0;i<5;i++)await settleReward();
-  if(suppress==='none')assert.match(f.els.get('voiceStatus').textContent,/playing/);
-  else assert.doesNotMatch(f.els.get('voiceStatus').textContent,/playing/);
+  if(suppress==='none')assert.equal(f.game.state().voiceActive,true);
+  else assert.equal(f.game.state().voiceActive,false);
  }
+});
+
+test('Home pauses active game without changing board, tray, score, hold or mode; can resume or system-back safely',()=>{
+ const f=fixture({firstRow7:true,initialScore:103,lines:2,goalVersion:2});
+ f.click(f.els.get('splashScreen'));f.advance(700);
+ const snapshot=()=>JSON.stringify({board:f.game.state().board,tray:f.game.state().tray,hold:f.game.state().hold,score:f.game.state().score,mode:f.game.state().gameMode,level:f.game.state().level,lines:f.game.state().linesThisLevel});
+ const before=snapshot();f.click(f.els.get('modesBtn'));
+ assert.equal(f.game.state().home,true);assert.equal(snapshot(),before);
+ assert.equal(f.els.get('closeModesBtn').textContent,'RESUME GAME');assert.match(f.els.get('homeSavedSummary').textContent,/103 points/);
+ const saved=JSON.parse(f.ls.getItem('brickdrop.state.classic'));assert.equal(saved.score,103);
+ f.click(f.els.get('homeSettingsBtn'));assert.ok(f.els.get('settingsOverlay').classList.contains('show'));
+ assert.equal(f.game.handleGameBack(),true);assert.equal(f.game.state().home,true);
+ assert.equal(f.game.handleGameBack(),false,'system Back on Home may background app');
+ f.click(f.els.get('closeModesBtn'));assert.equal(f.game.state().home,false);assert.equal(snapshot(),before);
+ assert.equal(f.game.handleGameBack(),true);assert.equal(f.game.state().home,true);
+ f.click(f.els.get('closeModesBtn'));assert.equal(snapshot(),before);
+ const cold=fixture({initialState:saved,initialBest:103});assert.equal(cold.game.state().score,103);
+ assert.deepEqual(JSON.parse(JSON.stringify(cold.game.state().board)),saved.board);
+});
+
+test('Home from Game Over preserves results and cancels pending reward, free restart remains explicit',async()=>{
+ const bridge=mockReward(),f=fixture({filled:64,initialScore:321,bridge});await settleReward();
+ f.click(f.els.get('splashScreen'));f.advance(700);f.click(f.els.get('watchAdBtn'));assert.equal(bridge.calls.length,1);
+ f.click(f.els.get('gameOverHomeBtn'));assert.equal(f.game.state().home,true);assert.equal(f.game.state().score,321);
+ assert.equal(bridge.cancelled.length,1);bridge.settle('earned',true);await settleReward();assert.equal(f.game.state().continuesLeft,5);
+ assert.equal(f.els.get('closeModesBtn').textContent,'RETURN TO RESULTS');f.click(f.els.get('closeModesBtn'));await settleReward();
+ assert.ok(f.els.get('overlay').classList.contains('show'));assert.equal(f.game.state().score,321);
+ f.click(f.els.get('restartBtn'));assert.equal(f.game.state().score,0);
+});
+
+test('Timed remaining seconds pause at Home and persist through cold restore and mode switch',()=>{
+ const f=fixture({mode:'timed',initialScore:11});f.click(f.els.get('splashScreen'));f.advance(3000);
+ const time=f.game.state().timedSeconds;assert.equal(time,57);
+ f.click(f.els.get('modesBtn'));f.advance(6000);assert.equal(f.game.state().timedSeconds,time);
+ const saved=JSON.parse(f.ls.getItem('brickdrop.state.timed'));assert.equal(saved.timedRemaining,time);
+ f.click(f.els.get('closeModesBtn'));f.advance(2000);assert.equal(f.game.state().timedSeconds,55);
+ f.click(f.els.get('modesBtn'));f.click(f.modes[0]);assert.equal(f.game.state().gameMode,'classic');
+ f.click(f.els.get('modesBtn'));f.click(f.modes[2]);assert.equal(f.game.state().timedSeconds,55);
+ const cold=fixture({mode:'timed',initialState:saved});assert.equal(cold.game.state().timedSeconds,time);
+ cold.advance(6000);assert.equal(cold.game.state().timedSeconds,time,'splash does not spend countdown');
+ cold.click(cold.els.get('splashScreen'));cold.advance(1000);assert.equal(cold.game.state().timedSeconds,time-1);
+});
+
+test('actual level clear creates one original celebration with 18 sparkles; reduced-motion no particles, exact progression',()=>{
+ for(const reduced of [false,true]){
+  const f=fixture({firstRow7:true,lines:3,goalVersion:2,reduced});f.click(f.els.get('splashScreen'));f.advance(700);
+  f.pointer(f.slots[0],320,178);f.events.emit('pointerup',{pointerId:1,clientX:320,clientY:178});f.advance(360);
+  const state=f.game.state();assert.equal(state.level,2);assert.equal(state.linesThisLevel,0);
+  const c=state.celebration;assert.ok(c);assert.equal(c.children.filter(e=>e.classList.contains('level-spark')).length,reduced?0:18);
+  const card=c.children.at(-1);assert.equal(card.children[1].textContent,'LEVEL 1 COMPLETE!');
+  assert.equal(card.children[2].textContent,'LEVEL 2 UNLOCKED');f.advance(1000);assert.equal(f.game.state().celebration,null);
+  assert.equal(f.game.state().level,2);
+ }
+});
+
+test('native Back dispatches a fixed local hook; settings neutral Privacy and no extra age prompt wording',()=>{
+ const main=fs.readFileSync(path.join(base,'android/app/src/main/java/io/github/ellamachine/brickdrop/MainActivity.java'),'utf8');
+ assert.match(main,/getOnBackPressedDispatcher\(\).addCallback/);assert.match(main,/window.BrickNavigationBack/);assert.match(main,/moveTaskToBack\(true\)/);
+ assert.match(html,/aria-label="Home — pause game"/);assert.match(html,/id="gameOverHomeBtn"/);
+ assert.doesNotMatch(html,/TEST VOICE|TEST HAPTICS|AGE &amp; AD PRIVACY/);
+ assert.match(html,/aria-label="Open privacy settings"/);
 });

@@ -23,7 +23,7 @@ manifest = manifests[0]
 shutil.copyfile(manifest, out / "merged-manifest.xml")
 root = ET.parse(manifest).getroot()
 ns = "{http://schemas.android.com/apk/res/android}"
-package = "io.github.ellamachine.brickdrop" + (".admobqavoice2" if qa else "")
+package = "io.github.ellamachine.brickdrop" + (".admobqavoice3" if qa else "")
 assert root.get("package") == package, root.get("package")
 permissions = {p.get(ns + "name") for p in root.findall("uses-permission")}
 expected = {"android.permission.INTERNET", package + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}

@@ -157,7 +157,13 @@ public final class BrickFeedbackPlugin extends Plugin {
         onMain(() -> { stopVoice("cancelled"); call.resolve(result("cancelled", true)); });
     }
     @PluginMethod public void getStatus(PluginCall call) {
-        onMain(() -> { boolean ready = clips != null; call.resolve(result(ready ? "bundled-ready" : "not-prepared", ready)); });
+        onMain(() -> {
+            boolean ready = clips != null;
+            JSObject status = result(ready ? "bundled-ready" : "not-prepared", ready);
+            Boolean hardware = vibratorPresent();
+            if (hardware != null) status.put("hapticsAvailable", hardware);
+            call.resolve(status);
+        });
     }
     private Boolean vibratorPresent() {
         try {

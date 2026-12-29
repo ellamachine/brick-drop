@@ -34,7 +34,7 @@ import java.util.List;
 final class GoogleTestRewardProvider implements BrickRewardProvider {
     private static final String TEST_APP_ID = "ca-app-pub-3940256099942544~3347511713";
     private static final String TEST_REWARDED_UNIT = "ca-app-pub-3940256099942544/5224354917";
-    private static final String QA_PACKAGE = "io.github.ellamachine.brickdrop.admobqavoice2";
+    private static final String QA_PACKAGE = "io.github.ellamachine.brickdrop.admobqavoice3";
     private final Activity activity;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final boolean qaPackage;
@@ -218,7 +218,6 @@ final class GoogleTestRewardProvider implements BrickRewardProvider {
                     .setTitle("Choose your age group")
                     .setItems(new String[]{"Under 13", "13–17", "18 or older", "Prefer not to say"},
                             (dialog, which) -> storeAudience(generation, BrickAudienceChoice.fromSelection(which)))
-                    .setNegativeButton("Skip — play without ads", (dialog, which) -> storeAudience(generation, BrickAudienceChoice.UNKNOWN))
                     .setOnCancelListener(dialog -> storeAudience(generation, BrickAudienceChoice.UNKNOWN))
                     .create();
             ownedDialog.show();
@@ -239,7 +238,7 @@ final class GoogleTestRewardProvider implements BrickRewardProvider {
         if (!settingsCurrent(generation)) return;
         final List<String> labels = new ArrayList<>();
         final List<Runnable> actions = new ArrayList<>();
-        labels.add("Change age group");
+        labels.add("Correct age group");
         actions.add(() -> {
             // Clear the old durable adult choice before showing a correction dialog.
             // If storage fails, don't pretend a new age choice was saved.
@@ -265,7 +264,7 @@ final class GoogleTestRewardProvider implements BrickRewardProvider {
         actions.add(() -> finishSettings(generation));
         try {
             ownedDialog = new AlertDialog.Builder(activity)
-                    .setTitle("Age & ad privacy")
+                    .setTitle("Privacy")
                     .setItems(labels.toArray(new String[0]), (dialog, which) -> {
                         if (settingsCurrent(generation)) actions.get(which).run();
                     })
