@@ -41,7 +41,7 @@ class El extends Events {
     return {...r,right:r.left+r.width,bottom:r.top+r.height};
   }
 }
-function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null,feedback=null,mode='classic',dailyState=null,level=1,lines=0,goalVersion=undefined,initialScore=0,initialBest=0,online=true,settingsSeed=null,webVoice=null,initialState=null,otherModeStates=null}={}) {
+function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null,feedback=null,mode='classic',dailyState=null,level=1,lines=0,goalVersion=undefined,initialScore=0,initialBest=0,online=true,settingsSeed=null,webVoice=null,initialState=null,otherModeStates=null,initialDifficulty='standard',extraStorage=null,randomConstant=null,dateSeed=null}={}) {
   let ms=0,timerSerial=0;
   const timers=new Map();
   const setTimeoutSim=(fn,delay=0)=>{let id=++timerSerial;timers.set(id,{fn,at:ms+Number(delay),period:0});return id;};
@@ -74,11 +74,13 @@ function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null
   if(firstRow7)state[0].fill('wood',0,7);
   else for(let i=0;i<filled;i++){const row=i%8;const col=Math.floor(i/8);state[row][col]='wood';}
   const one={w:1,h:1,cells:[[0,0]],material:'wood'};
-  const ls=storage({'brickdrop.tutorialDone':'1','brickdrop.muted':muted?'1':'0','brickdrop.mode':mode,['brickdrop.best.'+mode]:String(initialBest),['brickdrop.state.'+mode]:JSON.stringify({board:state,tray:[one,one,one],hold:null,score:initialScore,combo:0,continuesLeft:5,level,linesThisLevel:lines,levelGoalVersion:goalVersion})});
+  const profile=mode==='classic'&&initialDifficulty!=='standard'?'classic.'+initialDifficulty:mode;
+  const ls=storage({'brickdrop.classicDifficulty':initialDifficulty,'brickdrop.tutorialDone':'1','brickdrop.muted':muted?'1':'0','brickdrop.mode':mode,['brickdrop.best.'+profile]:String(initialBest),['brickdrop.state.'+profile]:JSON.stringify({board:state,tray:[one,one,one],hold:null,score:initialScore,combo:0,continuesLeft:5,level,linesThisLevel:lines,levelGoalVersion:goalVersion})});
   if(dailyState)ls.setItem('brickdrop.daily',JSON.stringify(dailyState));
   if(settingsSeed)ls.setItem('brickdrop.settings',JSON.stringify(settingsSeed));
-  if(initialState)ls.setItem('brickdrop.state.'+mode,JSON.stringify(initialState));
+  if(initialState)ls.setItem('brickdrop.state.'+profile,JSON.stringify(initialState));
   if(otherModeStates)for(const [key,value] of Object.entries(otherModeStates))ls.setItem('brickdrop.state.'+key,JSON.stringify(value));
+  if(extraStorage)for(const [key,value] of Object.entries(extraStorage))ls.setItem(key,value);
   const audio={contexts:0,starts:[],stops:[],gains:[],nodes:[]};
   class Param {
     constructor(v=0) {this.value=v;this.ops=[];}
@@ -118,18 +120,21 @@ function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null
     sandbox.fetch=(url,opts)=>webVoice.fetch(url,opts);
     sandbox.atob=value=>Buffer.from(value,'base64').toString('binary');
   } else delete AudioCtx.prototype.decodeAudioData;
+  let testDate=dateSeed;
+  if(dateSeed!==null){sandbox.Date=class extends Date{constructor(...args){super(...(args.length?args:[testDate]));} static now(){return new Date(testDate).getTime();}};}
   sandbox.confirm=()=>true;
+  if(randomConstant!==null){sandbox.Math=Object.create(Math);sandbox.Math.random=()=>randomConstant;}
   if(bridge||feedback)sandbox.Capacitor={isNativePlatform:()=>true,getPlatform:()=> 'android',Plugins:{BrickRewardAds:bridge,BrickFeedback:feedback}};
   sandbox.window=sandbox;
   const context=vm.createContext(sandbox);
   // Only test-time inspection of state. The production HTML contains no test hook.
-  const entry=scripts[0].replace('  boot();\n})();','  boot();\n  globalThis.gameTest = {state:()=>({score,board,tray,hold,gameMode,animating,musicBar,musicScheduled,musicTension,voices:musicVoices.size,settings,masterMuted,gameOver,continuesLeft,adInProgress,dailyAttemptsRemaining,level,linesThisLevel,levelGoalVersion,timedSeconds,zenSeconds,campaignComplete,home:homeIsOpen(),hapticsHardware,voiceActive:!!voiceSource,celebration:activeLevelCelebration}), updateMusicGain, applyLevelTheme, scheduleMusicLoop, speak, haptic, handleGameBack};\n})();');
+  const entry=scripts[0].replace('  boot();\n})();','  boot();\n  globalThis.gameTest = {state:()=>({score,board,tray,hold,gameMode,classicDifficulty,unlockedLevel,completedLevels,cleanRecordEligible,dailyRunDate,animating,musicBar,musicScheduled,musicTension,voices:musicVoices.size,settings,masterMuted,gameOver,continuesLeft,adInProgress,dailyAttemptsRemaining,level,linesThisLevel,levelGoalVersion,timedSeconds,zenSeconds,campaignComplete,home:homeIsOpen(),hapticsHardware,voiceActive:!!voiceSource,celebration:activeLevelCelebration}), updateMusicGain, applyLevelTheme, scheduleMusicLoop, speak, haptic, handleGameBack, pickShape, newTray, linesRequiredForLevel, getCleanRecord, getWeeklyBest};\n})();');
   assert.notEqual(entry,scripts[0]);
   vm.runInContext(entry,context,{filename:'index.html:inline'});
   scripts.slice(1).forEach((s,i)=>vm.runInContext(s,context,{filename:'index.html:script'+i}));
   const click=(el,e={})=>{doc.emit('click',e);el.emit('click',e);};
   const pointer=(slot,x,y)=>{const e={pointerId:1,clientX:x,clientY:y};doc.emit('pointerdown',e);slot.emit('pointerdown',e);};
-  return {doc,els,slots,modes,ls,audio,advance,click,pointer,events:ev,game:context.gameTest,timers};
+  return {doc,els,slots,modes,ls,audio,advance,click,pointer,events:ev,game:context.gameTest,timers,setDate:value=>{testDate=value;}};
 }
 
 test('root and native web copies are exact; all inline scripts parse',()=>{
@@ -259,7 +264,7 @@ test('service worker precaches scoped assets, preserves unrelated caches and onl
   vm.runInContext(fs.readFileSync(path.join(base,'sw.js'),'utf8'),context);
   let promise;
   events.get('install')({waitUntil:p=>promise=p});await promise;
-  assert.ok(cacheName.endsWith('v3.1-bright-home'));assert.equal(assets.length,17);assert.ok(assets.includes(scope+'assets/voice-bank.json'));assert.ok(assets.includes(scope+'assets/voice-license.txt')); for(const name of ["snow","jungle","volcano","spring","summer","autumn","desert","cosmos"]) assert.ok(assets.includes(scope+"assets/env-"+name+".jpg"));assert.ok(assets.every(u=>u.startsWith(scope)));assert.ok(assets.includes(scope+'index.html'));
+  assert.ok(cacheName.endsWith('v3.2-challenge'));assert.equal(assets.length,17);assert.ok(assets.includes(scope+'assets/voice-bank.json'));assert.ok(assets.includes(scope+'assets/voice-license.txt')); for(const name of ["snow","jungle","volcano","spring","summer","autumn","desert","cosmos"]) assert.ok(assets.includes(scope+"assets/env-"+name+".jpg"));assert.ok(assets.every(u=>u.startsWith(scope)));assert.ok(assets.includes(scope+'index.html'));
   events.get('activate')({waitUntil:p=>promise=p});await promise;
   assert.deepEqual(removed.sort(),['brickdrop-v1','brickdrop-%2Fbrick-drop%2F-v2.3-admob-qa-source','brickdrop-%2Fbrick-drop%2F-v2.4-seasons-feedback'].sort());
   function dispatch(url,mode='cors',method='GET'){let response;events.get('fetch')({request:{url,mode,method},respondWith:p=>response=p});return response;}
@@ -383,7 +388,7 @@ test('QA source isolation: sample IDs only, SDK-free default/release, native age
   assert.ok(gradle.includes("providers.gradleProperty('brickAdmobQa').getOrElse('false') == 'true'"));
   assert.ok(gradle.includes("java.srcDirs = brickAdmobQa ? ['src/admobQa/java'] : ['src/debug/java']"));
   assert.ok(gradle.includes("java.srcDirs = ['src/release/java']"));
-  assert.ok(gradle.includes('applicationIdSuffix ".admobqavoice4"'));
+  assert.ok(gradle.includes('applicationIdSuffix ".admobqavoice5"'));
   assert.ok(gradle.includes("debugImplementation 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0'"));
   assert.ok(gradle.includes("debugImplementation 'com.google.android.ump:user-messaging-platform:4.0.0'"));
   assert.ok(!current.includes('com.google.android.gms.ads.APPLICATION_ID'));
@@ -851,4 +856,97 @@ test('Home controls use independent opaque colors, large hit targets and visible
  assert.match(html,/\.home-link\{width:44px;height:44px;}/);
  assert.equal((html.match(/class="home-icon" aria-hidden="true"/g)||[]).length,2);
  assert.match(html,/id="gameOverHomeBtn"[^>]*><svg class="home-icon"/);
+});
+
+test('three Classic difficulty profiles keep exact independent games, progress and legacy Standard best across switching and cold restart',()=>{
+ const f=fixture({firstRow7:true,initialScore:103,initialBest:222,goalVersion:2,extraStorage:{'brickdrop.levels':JSON.stringify({unlocked:4,completed:{1:true,2:true,3:true}})}});
+ f.click(f.els.get('splashScreen'));f.advance(700);
+ const snapshot=()=>JSON.stringify({board:f.game.state().board,tray:f.game.state().tray,hold:f.game.state().hold,score:f.game.state().score,level:f.game.state().level,lines:f.game.state().linesThisLevel});
+ const std=snapshot();assert.equal(f.game.state().unlockedLevel,4);assert.equal(f.game.linesRequiredForLevel(1),4);
+ f.click(f.els.get('modesBtn'));f.click(f.els.get('difficultyRelaxed'));
+ assert.equal(f.game.state().classicDifficulty,'relaxed');assert.equal(f.game.state().score,0);assert.equal(f.game.state().unlockedLevel,1);assert.equal(f.game.linesRequiredForLevel(1),3);assert.ok(f.game.state().tray.every(p=>p.cells.length<=4));
+ f.click(f.els.get('modesBtn'));const relaxed=snapshot();assert.ok(f.ls.getItem('brickdrop.state.classic.relaxed'));f.click(f.els.get('difficultyExpert'));
+ assert.equal(f.game.state().classicDifficulty,'expert');assert.equal(f.game.linesRequiredForLevel(1),6);assert.equal(f.game.state().score,0);assert.equal(f.game.state().unlockedLevel,1);
+ f.click(f.els.get('modesBtn'));const expert=snapshot();f.click(f.els.get('difficultyStandard'));
+ assert.equal(snapshot(),std);assert.equal(f.game.state().unlockedLevel,4);assert.equal(f.ls.getItem('brickdrop.best.classic'),'222');
+ f.click(f.els.get('modesBtn'));f.click(f.els.get('difficultyRelaxed'));assert.equal(snapshot(),relaxed);
+ f.click(f.els.get('modesBtn'));f.click(f.els.get('difficultyExpert'));assert.equal(snapshot(),expert);
+ const cold=fixture({initialDifficulty:'expert',initialState:JSON.parse(f.ls.getItem('brickdrop.state.classic.expert')),otherModeStates:{classic:JSON.parse(f.ls.getItem('brickdrop.state.classic'))},extraStorage:{'brickdrop.levels':f.ls.getItem('brickdrop.levels')}});
+ assert.equal(cold.game.state().classicDifficulty,'expert');assert.equal(cold.game.state().score,0);
+ cold.click(cold.els.get('modesBtn'));cold.click(cold.els.get('difficultyStandard'));assert.equal(cold.game.state().score,103);assert.equal(cold.game.state().unlockedLevel,4);
+});
+test('new difficulty goals, actual size/weight differences and legal fallback; Standard and seeded Daily stay distinct',()=>{
+ const sizes=[];
+ for(const d of ['relaxed','standard','expert']){
+  const f=fixture({initialDifficulty:d,randomConstant:.91,level:1,goalVersion:2});
+  const goals=Array.from({length:20},(_,i)=>f.game.linesRequiredForLevel(i+1));assert.ok(goals.every((g,i)=>i===0||g>=goals[i-1]));assert.equal(goals[0],d==='relaxed'?3:d==='expert'?6:4);
+  sizes.push(f.game.pickShape().cells.length);
+  if(d!=='standard'){
+   const blocked=fixture({initialDifficulty:d,filled:63,randomConstant:.9999,goalVersion:2});
+   blocked.game.newTray();assert.ok(blocked.game.state().tray.some(p=>p.cells.length===1));
+  }
+ }
+ const relaxed=fixture({initialDifficulty:'relaxed',level:11,randomConstant:.999,goalVersion:2});
+ assert.ok(relaxed.game.pickShape().cells.length<=6);
+ const expert=fixture({initialDifficulty:'expert',goalVersion:2});
+ // Compare full weighted distributions through seeded deterministic sweeps, not a single random draw.
+ const rootSamples=['relaxed','standard','expert'].map(d=>Array.from({length:50},(_,i)=>fixture({initialDifficulty:d,randomConstant:(i+.5)/50,goalVersion:2}).game.pickShape().cells.length));
+ assert.ok(rootSamples[0].every(n=>n<=4));assert.ok(rootSamples[2].some(n=>n>=5));assert.ok(rootSamples[2].reduce((a,b)=>a+b,0)>rootSamples[1].reduce((a,b)=>a+b,0));
+ assert.equal(expert.game.linesRequiredForLevel(20),30);
+});
+test('new unassisted record refuses migrated state and rewarded runs, tracks fresh clean score only in own profile',()=>{
+ const old=fixture({firstRow7:true,initialScore:103,initialBest:222,goalVersion:2});
+ old.click(old.els.get('modesBtn'));assert.equal(old.game.getCleanRecord(),0);assert.equal(old.ls.getItem('brickdrop.best.classic'),'222');
+ const state=JSON.parse(old.ls.getItem('brickdrop.state.classic'));state.cleanRecordEligible=true;
+ const clean=fixture({initialState:state,goalVersion:2,reduced:true});
+ clean.click(clean.els.get('splashScreen'));clean.advance(700);clean.pointer(clean.slots[0],320,178);clean.events.emit('pointerup',{pointerId:1,clientX:320,clientY:178});clean.advance(400);
+ assert.equal(clean.game.state().score,114);assert.equal(clean.game.getCleanRecord(),114);assert.equal(clean.ls.getItem('brickdrop.cleanbest.classic'),'114');
+ const assisted=JSON.parse(clean.ls.getItem('brickdrop.state.classic'));assisted.continuesLeft=4;assisted.score=999;
+ const f=fixture({initialState:assisted,extraStorage:{'brickdrop.cleanbest.classic':'114'}});f.click(f.els.get('modesBtn'));assert.equal(f.game.getCleanRecord(),114);
+ f.click(f.els.get('difficultyExpert'));assert.equal(f.game.getCleanRecord(),0);assert.equal(f.game.state().cleanRecordEligible,true);
+});
+test('Daily local result recorded on Game Over once; old 7-day score excluded and locked selection safe',()=>{
+ const d=new Date();const day=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+ const f=fixture({mode:'daily',filled:64,initialScore:321,dailyState:{attempts:1,date:day,todayBest:0,history:[{date:'2020-01-01',score:99999}]}});
+ assert.equal(f.game.state().dailyAttemptsRemaining,0);const saved=JSON.parse(f.ls.getItem('brickdrop.daily'));assert.equal(saved.todayBest,321);assert.equal(saved.history.length,1);assert.equal(f.game.getWeeklyBest(),321);
+ f.click(f.els.get('restartBtn'));assert.equal(JSON.parse(f.ls.getItem('brickdrop.daily')).history.length,1);
+ f.click(f.modes[0]);assert.equal(f.game.state().gameMode,'classic');f.click(f.modes[3]);assert.equal(f.game.state().gameMode,'classic');
+});
+
+test('actual Relaxed and Expert level clears unlock independent campaigns with legacy score and progress',()=>{
+ for(const [difficulty,lines,goal] of [['relaxed',2,3],['expert',5,6]]){
+  const f=fixture({initialDifficulty:difficulty,firstRow7:true,initialScore:103,lines,goalVersion:2,extraStorage:{'brickdrop.levels':JSON.stringify({unlocked:4,completed:{1:true,2:true,3:true}})}});
+  assert.equal(f.game.linesRequiredForLevel(1),goal);
+  f.click(f.els.get('splashScreen'));f.advance(700);f.pointer(f.slots[0],320,178);f.events.emit('pointerup',{pointerId:1,clientX:320,clientY:178});f.advance(360);
+  assert.equal(f.game.state().score,114);assert.equal(f.game.state().level,2);assert.equal(f.game.state().unlockedLevel,2);
+  assert.equal(JSON.parse(f.ls.getItem('brickdrop.levels.classic.'+difficulty)).unlocked,2);
+  assert.equal(JSON.parse(f.ls.getItem('brickdrop.levels')).unlocked,4);
+  assert.equal(f.els.get('levelPill2').style['--level-fill'],'0%');assert.ok(f.game.state().celebration);
+ }
+});
+test('same-date seeded Daily tray independent of Classic difficulty and has no paid continue',async()=>{
+ const seed='2026-12-30T12:00:00';
+ const trays=[];
+ for(const difficulty of ['relaxed','standard','expert']){
+  const b=mockReward(), f=fixture({initialDifficulty:difficulty,dateSeed:seed,bridge:b});await settleReward();
+  f.click(f.els.get('modesBtn'));f.click(f.modes[3]);await settleReward();
+  assert.equal(f.game.state().gameMode,'daily');trays.push(JSON.stringify(f.game.state().tray));assert.equal(f.game.linesRequiredForLevel(1),6);assert.equal(b.calls.length,0);
+ }
+ assert.equal(trays[0],trays[1]);assert.equal(trays[1],trays[2]);
+});
+test('Daily stale saved run cannot contaminate new date or be credited as a fresh result',()=>{
+ const f=fixture({mode:'daily',initialScore:321,goalVersion:2,dateSeed:'2026-12-29T23:59:59',dailyState:{attempts:1,date:'2026-12-29',todayBest:0,history:[]}});
+ f.setDate('2026-12-30T00:00:01');f.click(f.els.get('modesBtn'));
+ assert.equal(f.game.state().gameMode,'daily');assert.equal(f.game.state().score,0);assert.equal(f.game.state().dailyAttemptsRemaining,1);
+ const stored=JSON.parse(f.ls.getItem('brickdrop.daily'));assert.equal(stored.date,'2026-12-30');assert.equal(stored.todayBest,0);assert.deepEqual(stored.history,[]);
+ assert.equal(JSON.parse(f.ls.getItem('brickdrop.state.daily')).score,0);
+});
+test('real consecutive line clears show exact earned combo bonus, not fabricated competition',()=>{
+ const board=Array.from({length:8},()=>Array(8).fill(null));board[0].fill('wood',0,7);board[1].fill('wood',0,7);
+ const one={w:1,h:1,cells:[[0,0]],material:'wood'};
+ const f=fixture({reduced:true,initialState:{board,tray:[one,one,one],hold:null,score:0,combo:0,continuesLeft:5,level:1,linesThisLevel:0,levelGoalVersion:2,cleanRecordEligible:true}});
+ f.click(f.els.get('splashScreen'));f.advance(700);f.pointer(f.slots[0],320,178);f.events.emit('pointerup',{pointerId:1,clientX:320,clientY:178});f.advance(20);
+ assert.equal(f.game.state().score,11);assert.equal(f.els.get('comboBadge').textContent,'1 LINE · +10');
+ f.pointer(f.slots[1],320,218);f.events.emit('pointerup',{pointerId:1,clientX:320,clientY:218});f.advance(20);
+ assert.equal(f.game.state().score,32);assert.equal(f.els.get('comboBadge').textContent,'COMBO ×2 · +20');assert.equal(f.game.getCleanRecord(),32);
 });

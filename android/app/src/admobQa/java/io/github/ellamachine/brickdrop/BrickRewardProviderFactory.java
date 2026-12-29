@@ -6,7 +6,7 @@ import android.app.Activity;
 final class BrickRewardProviderFactory {
     private BrickRewardProviderFactory() {}
     static BrickRewardProvider create(Activity activity) {
-        if (activity == null || !"io.github.ellamachine.brickdrop.admobqavoice4".equals(activity.getPackageName())) {
+        if (activity == null || !"io.github.ellamachine.brickdrop.admobqavoice5".equals(activity.getPackageName())) {
             return new DisabledBrickRewardProvider();
         }
         return new GoogleTestRewardProvider(activity);
