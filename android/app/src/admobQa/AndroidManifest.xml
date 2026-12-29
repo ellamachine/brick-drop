@@ -5,11 +5,11 @@
     <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove"/>
-    <application android:label="Brick Drop (HOME TEST ADS)" android:allowBackup="false"
+    <application android:label="Brick Drop (BRIGHT HOME TEST ADS)" android:allowBackup="false"
                  tools:replace="android:label,android:allowBackup">
         <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID"
                    android:value="ca-app-pub-3940256099942544~3347511713"/>
-        <activity android:name=".MainActivity" android:label="Brick Drop (HOME TEST ADS)"
+        <activity android:name=".MainActivity" android:label="Brick Drop (BRIGHT HOME TEST ADS)"
                   tools:replace="android:label"/>
     </application>
 </manifest>

@@ -1050,9 +1050,15 @@
   @media (prefers-reduced-motion:reduce){.tile.clearing,.cell.flash::after,.ring,.particle{animation-duration:.001ms!important;}}
 
   /* Welcoming compact home menu and earned level celebration. */
-  .home-link{min-width:44px;min-height:44px;display:flex;flex-direction:column;justify-content:center;gap:1px;line-height:1;flex-shrink:0;}
-  .home-link span{font-size:20px;font-weight:900;}
-  .home-link small{font-size:8px;font-weight:900;letter-spacing:.07em;}
+  /* Opaque high-contrast Home control: never blends with scenery or HUD glass. */
+  .home-link,#gameOverHomeBtn{background:#b9efff;color:#10253e;border:2px solid #10253e;box-shadow:0 0 0 1px #b9efff,0 3px 7px rgba(0,0,0,.36);opacity:1;text-shadow:none;}
+  .home-link{width:48px;height:48px;min-width:44px;min-height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;line-height:1;flex-shrink:0;}
+  .home-icon{width:20px;height:20px;display:block;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;}
+  .home-link small{font-size:10px;font-weight:900;letter-spacing:.025em;color:inherit;}
+  .home-link:active,#gameOverHomeBtn:active{background:#a5e3fa;color:#10253e;border-color:#10253e;}
+  .home-link:focus-visible,#gameOverHomeBtn:focus-visible{outline:3px solid #fff;outline-offset:3px;box-shadow:0 0 0 3px #10253e,0 0 0 7px #10253e;}
+  #gameOverHomeBtn{display:flex;align-items:center;justify-content:center;gap:9px;min-height:44px;}
+
   .home-kicker{text-align:center;font-size:11px;font-weight:900;letter-spacing:.23em;color:#b7e5fb;padding:3px 0 6px;}
   .home-heading{text-align:center;margin-bottom:6px;font-size:26px;letter-spacing:.08em;}
   .home-saved{text-align:center;font-size:13px;line-height:1.4;color:#cde3ed;margin:4px 0 12px;}
@@ -1071,7 +1077,7 @@
   .level-spark.star{width:10px;height:10px;clip-path:polygon(50% 0,61% 38%,100% 50%,61% 62%,50% 100%,39% 62%,0 50%,39% 38%);}
   @keyframes levelMedallionIn{0%{opacity:0;transform:scale(.90) translateY(7px)}18%{opacity:1;transform:scale(1.025) translateY(0)}40%,74%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(.99) translateY(-3px)}}
   @keyframes levelSpark{0%{opacity:0;transform:translate(-50%,-50%) scale(.35)}18%{opacity:.95}58%{opacity:.85}100%{opacity:0;transform:translate(calc(-50% + var(--spark-x)),calc(-50% + var(--spark-y))) rotate(var(--spark-rot)) scale(.55)}}
-  @media(max-width:360px){.home-link{width:44px;height:44px;}.home-link small{font-size:8px;}.home-resume{margin-bottom:10px;}}
+  @media(max-width:360px){.home-link{width:44px;height:44px;}.home-link small{font-size:9px;}.home-resume{margin-bottom:10px;}}
   @media(prefers-reduced-motion:reduce){.level-spark{display:none!important;}.level-medallion{animation:none!important;opacity:1;transform:none;}}
 </style>
 </head>
@@ -1108,7 +1114,7 @@
       <span class="score-main" id="score">0</span>
     </div>
     <div class="icon-group">
-      <button class="icon-btn home-link" id="modesBtn" aria-label="Home — pause game"><span aria-hidden="true">&#8962;</span><small>HOME</small></button>
+      <button class="icon-btn home-link" id="modesBtn" aria-label="Home — pause game"><svg class="home-icon" aria-hidden="true" viewBox="0 0 24 24" focusable="false"><path d="M3 10.5 12 3l9 7.5M5 9.5V21h5v-7h4v7h5V9.5"/></svg><small>HOME</small></button>
       <button class="icon-btn" id="muteBtn" aria-label="Mute all" aria-pressed="false">&#128266;</button>
       <button class="icon-btn" id="settingsBtn" aria-label="Settings">&#9881;</button>
     </div>
@@ -1156,7 +1162,7 @@
     <div class="reward-info" id="rewardInfo" role="status" style="display:none"></div>
     <button type="button" class="btn btn-ad" id="rewardSetupBtn" style="display:none">&#9654; WATCH TEST AD FOR ONE LIFE</button>
     <button class="btn btn-danger" id="restartBtn">PLAY AGAIN FREE</button>
-    <button class="btn btn-home" id="gameOverHomeBtn">HOME</button>
+    <button class="btn btn-home" id="gameOverHomeBtn"><svg class="home-icon" aria-hidden="true" viewBox="0 0 24 24" focusable="false"><path d="M3 10.5 12 3l9 7.5M5 9.5V21h5v-7h4v7h5V9.5"/></svg><span>HOME</span></button>
     <button class="btn btn-share" id="shareBtn">&#128228; SHARE SCORE</button>
   </div>
 </div>

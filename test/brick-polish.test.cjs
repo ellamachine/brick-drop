@@ -259,7 +259,7 @@ test('service worker precaches scoped assets, preserves unrelated caches and onl
   vm.runInContext(fs.readFileSync(path.join(base,'sw.js'),'utf8'),context);
   let promise;
   events.get('install')({waitUntil:p=>promise=p});await promise;
-  assert.ok(cacheName.endsWith('v3.0-home-celebration'));assert.equal(assets.length,17);assert.ok(assets.includes(scope+'assets/voice-bank.json'));assert.ok(assets.includes(scope+'assets/voice-license.txt')); for(const name of ["snow","jungle","volcano","spring","summer","autumn","desert","cosmos"]) assert.ok(assets.includes(scope+"assets/env-"+name+".jpg"));assert.ok(assets.every(u=>u.startsWith(scope)));assert.ok(assets.includes(scope+'index.html'));
+  assert.ok(cacheName.endsWith('v3.1-bright-home'));assert.equal(assets.length,17);assert.ok(assets.includes(scope+'assets/voice-bank.json'));assert.ok(assets.includes(scope+'assets/voice-license.txt')); for(const name of ["snow","jungle","volcano","spring","summer","autumn","desert","cosmos"]) assert.ok(assets.includes(scope+"assets/env-"+name+".jpg"));assert.ok(assets.every(u=>u.startsWith(scope)));assert.ok(assets.includes(scope+'index.html'));
   events.get('activate')({waitUntil:p=>promise=p});await promise;
   assert.deepEqual(removed.sort(),['brickdrop-v1','brickdrop-%2Fbrick-drop%2F-v2.3-admob-qa-source','brickdrop-%2Fbrick-drop%2F-v2.4-seasons-feedback'].sort());
   function dispatch(url,mode='cors',method='GET'){let response;events.get('fetch')({request:{url,mode,method},respondWith:p=>response=p});return response;}
@@ -383,7 +383,7 @@ test('QA source isolation: sample IDs only, SDK-free default/release, native age
   assert.ok(gradle.includes("providers.gradleProperty('brickAdmobQa').getOrElse('false') == 'true'"));
   assert.ok(gradle.includes("java.srcDirs = brickAdmobQa ? ['src/admobQa/java'] : ['src/debug/java']"));
   assert.ok(gradle.includes("java.srcDirs = ['src/release/java']"));
-  assert.ok(gradle.includes('applicationIdSuffix ".admobqavoice3"'));
+  assert.ok(gradle.includes('applicationIdSuffix ".admobqavoice4"'));
   assert.ok(gradle.includes("debugImplementation 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0'"));
   assert.ok(gradle.includes("debugImplementation 'com.google.android.ump:user-messaging-platform:4.0.0'"));
   assert.ok(!current.includes('com.google.android.gms.ads.APPLICATION_ID'));
@@ -839,4 +839,16 @@ test('native Back dispatches a fixed local hook; settings neutral Privacy and no
  assert.match(html,/aria-label="Home — pause game"/);assert.match(html,/id="gameOverHomeBtn"/);
  assert.doesNotMatch(html,/TEST VOICE|TEST HAPTICS|AGE &amp; AD PRIVACY/);
  assert.match(html,/aria-label="Open privacy settings"/);
+});
+
+test('Home controls use independent opaque colors, large hit targets and visible keyboard focus across every scene',()=>{
+ const ratio=(a,b)=>{const lum=h=>{const c=h.match(/../g).map(x=>parseInt(x,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2];}; const l=[lum(a),lum(b)].sort((x,y)=>y-x);return(l[0]+.05)/(l[1]+.05);};
+ assert.match(html,/\.home-link,#gameOverHomeBtn\{background:#b9efff;color:#10253e;border:2px solid #10253e;[^}]*opacity:1/);
+ assert.ok(ratio('b9efff','10253e')>=4.5);
+ assert.ok(ratio('a5e3fa','10253e')>=4.5);
+ assert.match(html,/\.home-link\{width:48px;height:48px;min-width:44px;min-height:44px/);
+ assert.match(html,/\.home-link:focus-visible,#gameOverHomeBtn:focus-visible\{outline:3px solid #fff/);
+ assert.match(html,/\.home-link\{width:44px;height:44px;}/);
+ assert.equal((html.match(/class="home-icon" aria-hidden="true"/g)||[]).length,2);
+ assert.match(html,/id="gameOverHomeBtn"[^>]*><svg class="home-icon"/);
 });

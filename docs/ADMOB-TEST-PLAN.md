@@ -1,6 +1,6 @@
 # Brick Arrangement — isolated AdMob QA SDK source draft
 
-**Status: isolated source candidate; no production release, no live ads.** Source parent: verified direct-Watch commit 2fa0e41ac930d41548cb83750f25ee911cc4f132. Previous QA CI run 52617947275 passed both debug variants. Albert confirmed the bundled voice speaks on his tablet. Main remains untouched. The revised test-only app uses the uniquely separate package .admobqavoice3 and a neutral age selection at first Tap to Play. There is no duplicate skip/advertising wording; all truthful age choices and Prefer not to say are equally presented. Only a coarse locally stored choice (adult, underage or unknown) is retained; no DOB, sign-in, Google/Apple identity or account data. An unknown or underage choice keeps ordinary gameplay ad-free and is remembered. Deliberate Settings correction invalidates old permission. An adult may turn off optional offers. No actual age verification claim. This is not evidence of production privacy or Families policy compliance.
+**Status: isolated source candidate; no production release, no live ads.** Source parent: verified Home/Celebration commit cb49762cc768845632a35dbdd6032f940aeb201f. Previous QA CI run 52623708135 passed both debug variants. Albert reported the Home button blended into the dark header; this candidate makes both Home controls opaque bright icy blue with a navy house icon and larger label across all eight worlds. Navigation, voice and test-ad logic are unchanged. Albert confirmed the bundled voice speaks on his tablet. Main remains untouched. The revised test-only app uses the uniquely separate package .admobqavoice4 and a neutral age selection at first Tap to Play. There is no duplicate skip/advertising wording; all truthful age choices and Prefer not to say are equally presented. Only a coarse locally stored choice (adult, underage or unknown) is retained; no DOB, sign-in, Google/Apple identity or account data. An unknown or underage choice keeps ordinary gameplay ad-free and is remembered. Deliberate Settings correction invalidates old permission. An adult may turn off optional offers. No actual age verification claim. This is not evidence of production privacy or Families policy compliance.
 
 ## Build isolation
 
@@ -10,7 +10,7 @@
 - Only an explicit Gradle **project property** `-PbrickAdmobQa=true` selects the
   alternate debug factory and source folder, its manifest, and conditional
   debugImplementation dependencies. QA applicationId is additionally suffixed
-  `.admobqavoice3`, version name marked, and launcher label uses HOME TEST ADS. The
+  `.admobqavoice4`, version name marked, and launcher label uses BRIGHT HOME TEST ADS. The
   provider independently verifies that package name before becoming available.
 - Pinned candidate dependencies: Google GMA Next-Gen
   `com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0` and
