@@ -26,7 +26,7 @@ verified age assurance or a claim that the production family/teen policy is sati
 - Only an explicit Gradle **project property** `-PbrickAdmobQa=true` selects the
   alternate debug factory and source folder, its manifest, and conditional
   debugImplementation dependencies. QA applicationId is additionally suffixed
-  `.admobqa`, version name marked, and launcher label uses TEST ADS. The
+  `.admobqavoice1`, version name marked, and launcher label uses VOICE TEST ADS. The
   provider independently verifies that package name before becoming available.
 - Pinned candidate dependencies: Google GMA Next-Gen
   `com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0` and

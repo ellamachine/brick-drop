@@ -1235,7 +1235,7 @@
       <span class="vol-icon">&#128266;</span>
     </div>
 
-    <div class="feedback-test"><button type="button" class="feedback-test-btn" id="voiceTestBtn">TEST VOICE</button><span id="voiceStatus" role="status">Offline English voice</span></div>
+    <div class="feedback-test"><button type="button" class="feedback-test-btn" id="voiceTestBtn">TEST VOICE</button><span id="voiceStatus" role="status">Built-in offline voice</span></div>
     <div class="setting-row">
       <span class="setting-label">SHOW TUTORIAL AGAIN</span>
       <button class="icon-btn" id="showTutorialBtn" style="width:auto;padding:0 14px;">?</button>
@@ -1653,7 +1653,8 @@
     if (native && typeof native.cancelVoice === 'function') {
       try { Promise.resolve(native.cancelVoice()).catch(function () {}); } catch (e) {}
     }
-    try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+    ++voiceEpoch;
+    stopWebVoice();
   }
 
   function tone(freq, dur, type, vol, delay, freqEnd) {
@@ -1761,18 +1762,68 @@
   };
 
   var _voiceUnlocked = false;
-  var _voicesCached = null;
-  function loadVoices() {
-    try {
-      var v = window.speechSynthesis.getVoices();
-      if (v && v.length > 0) _voicesCached = v;
-    } catch (e) {}
+  var voiceEpoch = 0;
+  var voiceSource = null;
+  var voiceBankPromise = null;
+  var voiceDecoded = new Map();
+  function voiceAllowed() {
+    return _audioUnlocked && !document.hidden && !adInProgress && settings.speechOn &&
+      !masterMuted && settings.voiceVol > 0;
   }
-  if ('speechSynthesis' in window) {
-    loadVoices();
-    if (window.speechSynthesis.onvoiceschanged !== undefined) {
-      window.speechSynthesis.onvoiceschanged = loadVoices;
+  function stopWebVoice() {
+    var source = voiceSource; voiceSource = null;
+    if (source) { try { source.stop(); } catch (e) {} try { source.disconnect(); } catch (e) {} }
+  }
+  function getVoiceBank() {
+    if (!voiceBankPromise) {
+      voiceBankPromise = Promise.resolve().then(function () {
+        return fetch('assets/voice-bank.json', {redirect:'error', credentials:'same-origin'});
+      }).then(function (response) {
+        if (!response.ok) throw new Error('Voice asset unavailable');
+        return response.json();
+      }).then(function (bank) {
+        if (!bank || bank.version !== 1 || bank.codec !== 'mp3' || !bank.clips) throw new Error('Invalid voice bank');
+        return bank.clips;
+      }).catch(function (error) { voiceBankPromise = null; throw error; });
     }
+    return voiceBankPromise;
+  }
+  function decodeVoice(text) {
+    if (voiceDecoded.has(text)) return Promise.resolve(voiceDecoded.get(text));
+    return getVoiceBank().then(function (clips) {
+      if (!Object.prototype.hasOwnProperty.call(clips, text) || typeof clips[text] !== 'string' ||
+          clips[text].length > 80000) throw new Error('Unknown voice phrase');
+      var raw = atob(clips[text]), bytes = new Uint8Array(raw.length);
+      for (var i=0; i<raw.length; i++) bytes[i]=raw.charCodeAt(i);
+      return audioCtx.decodeAudioData(bytes.buffer);
+    }).then(function (decoded) {
+      voiceDecoded.set(text, decoded);
+      return decoded;
+    });
+  }
+  function playBundledWebVoice(text, isTest, epoch) {
+    if (!voiceAllowed() || epoch !== voiceEpoch) return;
+    initAudio();
+    if (!audioCtx || typeof audioCtx.decodeAudioData !== 'function') {
+      if (isTest) feedbackMessage('voiceStatus','Built-in voice unavailable on this device.');
+      return;
+    }
+    decodeVoice(text).then(function (buffer) {
+      if (epoch !== voiceEpoch || !voiceAllowed() || audioCtx.state !== 'running') return;
+      stopWebVoice();
+      var source = audioCtx.createBufferSource(), gain = audioCtx.createGain();
+      source.buffer = buffer; gain.gain.value = Math.min(1, settings.voiceVol);
+      source.connect(gain); gain.connect(audioLimiter || audioCtx.destination);
+      voiceSource = source;
+      source.onended = function () {
+        if (voiceSource === source) voiceSource = null;
+        try { source.disconnect(); gain.disconnect(); } catch (e) {}
+      };
+      source.start();
+      if (isTest) feedbackMessage('voiceStatus','Built-in voice playing. Listen to check.');
+    }).catch(function () {
+      if (isTest && epoch === voiceEpoch && voiceAllowed()) feedbackMessage('voiceStatus','Built-in voice unavailable on this device.');
+    });
   }
   function warmUpVoice(e) {
     if (_voiceUnlocked || !e || e.isTrusted === false || !settings.speechOn || masterMuted || document.hidden) return;
@@ -1780,7 +1831,7 @@
     var native = nativeFeedbackBridge();
     if (native && typeof native.prepareVoice === 'function') {
       try { Promise.resolve(native.prepareVoice()).catch(function () {}); } catch (e) {}
-    } else loadVoices();
+    } else getVoiceBank().catch(function () {});
   }
   document.addEventListener('touchstart', warmUpVoice, { passive: true });
   document.addEventListener('touchend', warmUpVoice, { passive: true });
@@ -1816,35 +1867,27 @@
   }
 
   function speak(text, isTest) {
-    if (!_audioUnlocked || document.hidden || adInProgress || !settings.speechOn || masterMuted || settings.voiceVol <= 0) {
+    if (!voiceAllowed()) {
       if (isTest) feedbackMessage('voiceStatus', 'Enable Voice, raise volume and unmute first.');
       return;
     }
+    var epoch = ++voiceEpoch;
+    stopWebVoice();
     var native = nativeFeedbackBridge();
     if (native) {
       try {
         Promise.resolve(native.speak({phrase:text, volume:settings.voiceVol})).then(function (result) {
-          if (isTest) feedbackMessage('voiceStatus', result && result.ok ?
-            'Offline voice queued. Listen to check.' : 'Local English voice unavailable. Check Android text-to-speech settings.');
-        }).catch(function () { if (isTest) feedbackMessage('voiceStatus','Voice unavailable on this device.'); });
-      } catch (e) { if (isTest) feedbackMessage('voiceStatus','Voice unavailable on this device.'); }
+          if (epoch !== voiceEpoch || !voiceAllowed()) return;
+          if (result && result.ok) {
+            if (isTest) feedbackMessage('voiceStatus','Built-in voice playing. Listen to check.');
+          } else if (!result || (result.state !== 'cancelled' && result.state !== 'superseded')) {
+            playBundledWebVoice(text, isTest, epoch);
+          }
+        }).catch(function () { playBundledWebVoice(text, isTest, epoch); });
+      } catch (e) { playBundledWebVoice(text, isTest, epoch); }
       return;
     }
-    // Browser-only fallback: never choose network-backed voices.
-    try {
-      var voices = (_voicesCached || window.speechSynthesis.getVoices()).filter(function (v) {
-        return v.localService === true && v.lang && v.lang.toLowerCase().indexOf('en') === 0;
-      });
-      if (!voices.length) throw new Error('No local English voice');
-      window.speechSynthesis.cancel();
-      var u = new SpeechSynthesisUtterance(text);
-      u.voice = voices[0]; u.volume = settings.voiceVol; u.rate = .94; u.pitch = 1;
-      if (isTest) {
-        u.onstart = function () { feedbackMessage('voiceStatus','Local voice playing.'); };
-        u.onerror = function () { feedbackMessage('voiceStatus','Local voice unavailable.'); };
-      }
-      window.speechSynthesis.speak(u);
-    } catch (e) { if (isTest) feedbackMessage('voiceStatus','No local English voice in this browser.'); }
+    playBundledWebVoice(text, isTest, epoch);
   }
 
   function haptic(pattern, isTest) {
@@ -1857,7 +1900,8 @@
       try {
         Promise.resolve(native.haptic({kind:Array.isArray(pattern) || pattern >= 25 ? 'strong' : 'tap'})).then(function (result) {
           if (isTest) feedbackMessage('hapticsStatus', result && result.ok ?
-            'System accepted feedback. Check whether you felt it.' : 'System haptics disabled or unavailable.');
+            'System accepted feedback. Check whether you felt it.' : (result && result.state === 'no-vibration-hardware' ?
+              'No vibration hardware; visual and sound effects remain available.' : 'System haptics disabled or unavailable.'));
         }).catch(function () { if (isTest) feedbackMessage('hapticsStatus','Haptics unavailable.'); });
       } catch (e) { if (isTest) feedbackMessage('hapticsStatus','Haptics unavailable.'); }
       return;
@@ -3223,7 +3267,7 @@
   });
   if (voiceVol) {
     voiceVol.addEventListener('input', function () {
-      settings.voiceVol = parseInt(voiceVol.value, 10) / 100; saveSettings(); if (settings.voiceVol <= 0) cancelVoice();
+      settings.voiceVol = parseInt(voiceVol.value, 10) / 100; saveSettings(); cancelVoice();
     });
   }
 

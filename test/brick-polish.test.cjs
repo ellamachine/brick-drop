@@ -41,7 +41,7 @@ class El extends Events {
     return {...r,right:r.left+r.width,bottom:r.top+r.height};
   }
 }
-function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null,feedback=null,mode='classic',dailyState=null,level=1,lines=0,goalVersion=undefined,initialScore=0,initialBest=0,online=true,settingsSeed=null}={}) {
+function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null,feedback=null,mode='classic',dailyState=null,level=1,lines=0,goalVersion=undefined,initialScore=0,initialBest=0,online=true,settingsSeed=null,webVoice=null}={}) {
   let ms=0,timerSerial=0;
   const timers=new Map();
   const setTimeoutSim=(fn,delay=0)=>{let id=++timerSerial;timers.set(id,{fn,at:ms+Number(delay),period:0});return id;};
@@ -103,6 +103,7 @@ function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null
     createBuffer(ch,len){return {getChannelData:()=>new Float32Array(len)};}
     createBufferSource(){return new Node('buffer');}
     resume(){this.state='running';return Promise.resolve();}
+    decodeAudioData(bytes){if (!webVoice) return Promise.reject(Error('unavailable')); return webVoice.decode(bytes);}
   }
   const ev=new Events();
   const sandbox={document:doc,navigator:{vibrate(){},onLine:online},localStorage:ls,sessionStorage:storage(),AudioContext:AudioCtx,
@@ -111,6 +112,10 @@ function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null
     requestAnimationFrame:fn=>setTimeoutSim(()=>fn(ms),16),cancelAnimationFrame:clearSim,
     addEventListener:ev.addEventListener.bind(ev),removeEventListener:ev.removeEventListener.bind(ev),
     matchMedia:s=>({matches:s.includes('prefers-reduced-motion')&&reduced}),innerWidth:360,innerHeight:700};
+  if(webVoice) {
+    sandbox.fetch=(url,opts)=>webVoice.fetch(url,opts);
+    sandbox.atob=value=>Buffer.from(value,'base64').toString('binary');
+  } else delete AudioCtx.prototype.decodeAudioData;
   if(bridge||feedback)sandbox.Capacitor={isNativePlatform:()=>true,getPlatform:()=> 'android',Plugins:{BrickRewardAds:bridge,BrickFeedback:feedback}};
   sandbox.window=sandbox;
   const context=vm.createContext(sandbox);
@@ -125,7 +130,7 @@ function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null
 }
 
 test('root and native web copies are exact; all inline scripts parse',()=>{
-  for(const file of ['index.html','sw.js','manifest.webmanifest','icon.svg','icon-192.png','icon-512.png','preview.png','assets/env-snow.jpg','assets/env-jungle.jpg','assets/env-volcano.jpg','assets/env-spring.jpg','assets/env-summer.jpg','assets/env-autumn.jpg','assets/env-desert.jpg','assets/env-cosmos.jpg']){
+  for(const file of ['index.html','sw.js','manifest.webmanifest','icon.svg','icon-192.png','icon-512.png','preview.png','assets/env-snow.jpg','assets/env-jungle.jpg','assets/env-volcano.jpg','assets/env-spring.jpg','assets/env-summer.jpg','assets/env-autumn.jpg','assets/env-desert.jpg','assets/env-cosmos.jpg','assets/voice-bank.json','assets/voice-license.txt']){
     assert.deepEqual(fs.readFileSync(path.join(base,file)),fs.readFileSync(path.join(base,'www',file)),file);
   }
   for(const script of scripts)new vm.Script(script);
@@ -251,7 +256,7 @@ test('service worker precaches scoped assets, preserves unrelated caches and onl
   vm.runInContext(fs.readFileSync(path.join(base,'sw.js'),'utf8'),context);
   let promise;
   events.get('install')({waitUntil:p=>promise=p});await promise;
-  assert.ok(cacheName.endsWith('v2.6-eight-worlds-privacy'));assert.equal(assets.length,15); for(const name of ["snow","jungle","volcano","spring","summer","autumn","desert","cosmos"]) assert.ok(assets.includes(scope+"assets/env-"+name+".jpg"));assert.ok(assets.every(u=>u.startsWith(scope)));assert.ok(assets.includes(scope+'index.html'));
+  assert.ok(cacheName.endsWith('v2.7-bundled-voice'));assert.equal(assets.length,17);assert.ok(assets.includes(scope+'assets/voice-bank.json'));assert.ok(assets.includes(scope+'assets/voice-license.txt')); for(const name of ["snow","jungle","volcano","spring","summer","autumn","desert","cosmos"]) assert.ok(assets.includes(scope+"assets/env-"+name+".jpg"));assert.ok(assets.every(u=>u.startsWith(scope)));assert.ok(assets.includes(scope+'index.html'));
   events.get('activate')({waitUntil:p=>promise=p});await promise;
   assert.deepEqual(removed.sort(),['brickdrop-v1','brickdrop-%2Fbrick-drop%2F-v2.3-admob-qa-source','brickdrop-%2Fbrick-drop%2F-v2.4-seasons-feedback'].sort());
   function dispatch(url,mode='cors',method='GET'){let response;events.get('fetch')({request:{url,mode,method},respondWith:p=>response=p});return response;}
@@ -380,7 +385,7 @@ test('QA source isolation: sample IDs only, SDK-free default/release, native age
   assert.ok(gradle.includes("providers.gradleProperty('brickAdmobQa').getOrElse('false') == 'true'"));
   assert.ok(gradle.includes("java.srcDirs = brickAdmobQa ? ['src/admobQa/java'] : ['src/debug/java']"));
   assert.ok(gradle.includes("java.srcDirs = ['src/release/java']"));
-  assert.ok(gradle.includes('applicationIdSuffix ".admobqa"'));
+  assert.ok(gradle.includes('applicationIdSuffix ".admobqavoice1"'));
   assert.ok(gradle.includes("debugImplementation 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0'"));
   assert.ok(gradle.includes("debugImplementation 'com.google.android.ump:user-messaging-platform:4.0.0'"));
   assert.ok(!current.includes('com.google.android.gms.ads.APPLICATION_ID'));
@@ -416,7 +421,7 @@ test('native feedback uses actual Settings and gesture entry, respects mute, vis
   f.click(f.els.get('settingsBtn'));
   f.click(f.els.get('voiceTestBtn'));f.click(f.els.get('hapticsTestBtn'));await settleReward();
   assert.deepEqual(JSON.parse(JSON.stringify(calls.filter(c=>c[0]==='speak').at(-1)[1])),{phrase:'Well done',volume:.75});
-  assert.match(f.els.get('voiceStatus').textContent,/queued.*Listen/i);
+  assert.match(f.els.get('voiceStatus').textContent,/playing.*Listen/i);
   assert.equal(calls.filter(c=>c[0]==='haptic').at(-1)[1].kind,'strong');
   assert.match(f.els.get('hapticsStatus').textContent,/Check whether you felt/i);
   f.click(f.els.get('muteBtn'));await settleReward();
@@ -519,17 +524,19 @@ test('only QA gets explicit reward controls and setup state; declined result nev
   assert.match(qa.els.get('rewardInfo').textContent,/unavailable/);
   assert.equal(qa.game.state().continuesLeft,5);
 });
-test('native source uses local TTS voices and system haptics without forced vibration or Google calls',()=>{
+test('native source uses bundled MP3 voice and hardware-aware system haptics without forced vibration or Google calls',()=>{
   const java=fs.readFileSync(path.join(base,'android/app/src/main/java/io/github/ellamachine/brickdrop/BrickFeedbackPlugin.java'),'utf8');
   const manifest=fs.readFileSync(path.join(base,'android/app/src/main/AndroidManifest.xml'),'utf8');
-  assert.match(java,/voice.isNetworkConnectionRequired\(\)/);
-  assert.match(java,/KEY_FEATURE_NOT_INSTALLED/);
+  assert.match(java,/public\/assets\/voice-bank\.json/);
+  assert.match(java,/MediaDataSource/);
+  assert.ok(!java.includes('TextToSpeech'));
   assert.match(java,/PHRASES.contains\(phrase\)/);
-  assert.match(java,/TextToSpeech.QUEUE_FLUSH/);
+  assert.match(java,/prepareAsync\(\)/);
+  assert.match(java,/hasVibrator\(\)/);
   assert.match(java,/performHapticFeedback\(feedback\)/);
   assert.ok(!java.includes('FLAG_IGNORE_GLOBAL_SETTING, HapticFeedbackConstants'));
   assert.ok(!manifest.includes('android.permission.VIBRATE'));
-  assert.match(manifest,/android.intent.action.TTS_SERVICE/);
+  assert.ok(!manifest.includes('android.intent.action.TTS_SERVICE'));
 });
 
 test('game over compares against the actual prior best, never tells new or tied best zero points short',()=>{
@@ -667,4 +674,48 @@ test('native automatic entry retains adult and privacy gates and never auto-show
   assert.match(qa,/consentInformation\.canRequestAds\(\)/);
   assert.equal((qa.match(/RewardedAd\.load\(/g)||[]).length,1);
   assert.equal((qa.match(/ad\.show\(/g)||[]).length,1);
+});
+
+
+test('voice bank covers every exact existing phrase and each clip has MP3 frames and valid bounded bytes',()=>{
+ const bank=JSON.parse(fs.readFileSync(path.join(base,'assets/voice-bank.json'),'utf8'));
+ const block=html.match(/var VOICE_WORDS = \{([\s\S]+?)\n  \};/)[1];
+ const phrases=[...block.matchAll(/'([^']+)'|"([^"]+)"/g)].map(m=>m[1]||m[2]);
+ assert.equal(phrases.length,37);
+ assert.equal(bank.version,1);assert.equal(bank.codec,'mp3');
+ assert.deepEqual(new Set(Object.keys(bank.clips)),new Set(phrases));
+ for(const [phrase,clip] of Object.entries(bank.clips)){
+  const b=Buffer.from(clip,'base64');assert.ok(b.length>1000&&b.length<60000,phrase);
+  assert.equal(b[0],255);assert.ok((b[1]&224)===224,phrase);
+ }
+});
+
+test('browser voice TEST uses bundled bank only after trusted touch and plays one decoded clip',async()=>{
+ const calls=[],bank=JSON.parse(fs.readFileSync(path.join(base,'assets/voice-bank.json'),'utf8'));
+ const webVoice={fetch:(url,opts)=>{calls.push(['fetch',url,opts]);return Promise.resolve({ok:true,json:()=>Promise.resolve(bank)});},decode:bytes=>{calls.push(['decode',Buffer.from(bytes).length]);return Promise.resolve({duration:1});}};
+ const f=fixture({webVoice});assert.equal(calls.length,0);
+ f.click(f.els.get('splashScreen'));f.click(f.els.get('voiceTestBtn'));for(let i=0;i<8;i++)await settleReward();
+ assert.equal(calls.filter(c=>c[0]==='fetch').length,1);
+ assert.equal(calls[0][1],'assets/voice-bank.json');
+ assert.equal(calls.filter(c=>c[0]==='decode').length,1);
+ assert.match(f.els.get('voiceStatus').textContent,/Built-in voice playing/);
+ f.click(f.els.get('voiceTestBtn'));for(let i=0;i<5;i++)await settleReward();
+ assert.equal(calls.filter(c=>c[0]==='decode').length,1,'decoded clip reused');
+ f.click(f.els.get('muteBtn'));assert.ok(f.audio.stops.length>0);
+});
+
+test('native failure falls back to built-in web clip; mute or hide while pending suppresses late playback',async()=>{
+ const bank=JSON.parse(fs.readFileSync(path.join(base,'assets/voice-bank.json'),'utf8'));
+ for(const suppress of ['none','mute','hide']){
+  let finishDecode;const webVoice={fetch:()=>Promise.resolve({ok:true,json:()=>Promise.resolve(bank)}),decode:()=>new Promise(resolve=>{finishDecode=resolve;})};
+  const feedback={prepareVoice:()=>Promise.resolve({ok:true}),speak:()=>Promise.resolve({ok:false,state:'bundled-voice-error'}),cancelVoice:()=>Promise.resolve({ok:true}),haptic:()=>Promise.resolve({ok:false,state:'no-vibration-hardware'})};
+  const f=fixture({feedback,webVoice});f.click(f.els.get('splashScreen'));f.click(f.els.get('hapticsTestBtn'));await settleReward();
+  assert.match(f.els.get('hapticsStatus').textContent,/No vibration hardware; visual and sound effects/);
+  f.click(f.els.get('voiceTestBtn'));for(let i=0;i<8;i++)await settleReward();assert.equal(typeof finishDecode,'function');
+  if(suppress==='mute')f.click(f.els.get('muteBtn'));
+  if(suppress==='hide'){f.doc.hidden=true;f.doc.emit('visibilitychange');}
+  finishDecode({duration:1});for(let i=0;i<5;i++)await settleReward();
+  if(suppress==='none')assert.match(f.els.get('voiceStatus').textContent,/playing/);
+  else assert.doesNotMatch(f.els.get('voiceStatus').textContent,/playing/);
+ }
 });
