@@ -256,7 +256,7 @@ test('service worker precaches scoped assets, preserves unrelated caches and onl
   vm.runInContext(fs.readFileSync(path.join(base,'sw.js'),'utf8'),context);
   let promise;
   events.get('install')({waitUntil:p=>promise=p});await promise;
-  assert.ok(cacheName.endsWith('v2.7-bundled-voice'));assert.equal(assets.length,17);assert.ok(assets.includes(scope+'assets/voice-bank.json'));assert.ok(assets.includes(scope+'assets/voice-license.txt')); for(const name of ["snow","jungle","volcano","spring","summer","autumn","desert","cosmos"]) assert.ok(assets.includes(scope+"assets/env-"+name+".jpg"));assert.ok(assets.every(u=>u.startsWith(scope)));assert.ok(assets.includes(scope+'index.html'));
+  assert.ok(cacheName.endsWith('v2.9-age-choice-direct-watch'));assert.equal(assets.length,17);assert.ok(assets.includes(scope+'assets/voice-bank.json'));assert.ok(assets.includes(scope+'assets/voice-license.txt')); for(const name of ["snow","jungle","volcano","spring","summer","autumn","desert","cosmos"]) assert.ok(assets.includes(scope+"assets/env-"+name+".jpg"));assert.ok(assets.every(u=>u.startsWith(scope)));assert.ok(assets.includes(scope+'index.html'));
   events.get('activate')({waitUntil:p=>promise=p});await promise;
   assert.deepEqual(removed.sort(),['brickdrop-v1','brickdrop-%2Fbrick-drop%2F-v2.3-admob-qa-source','brickdrop-%2Fbrick-drop%2F-v2.4-seasons-feedback'].sort());
   function dispatch(url,mode='cors',method='GET'){let response;events.get('fetch')({request:{url,mode,method},respondWith:p=>response=p});return response;}
@@ -329,31 +329,26 @@ test('Zen uninterrupted past ten minutes; locked daily retains single attempt po
 });
 
 
-test('QA privacy setup is native-only and never sends a JS age, consent or ad ID',async()=>{
+test('QA age/privacy correction is native-only, clears readiness, and never submits JS age or consent',async()=>{
   const web=fixture();await settleReward();
   assert.equal(web.els.get('adPrivacyRow').style.display,'none');
-  let state={testOnly:true,setupAvailable:true,enabled:false,audienceApproved:false,consentReady:false};
-  const bridge=mockReward();
-  const privacyArgs=[];
+  let state={...allowedTestStatus,setupAvailable:true,optionalRewardAvailable:true};
+  const bridge=mockReward();const privacyArgs=[];
   bridge.getStatus=()=>Promise.resolve(state);
   bridge.openPrivacySettings=(...args)=>{
     privacyArgs.push(args);
-    // A fixture-only native result; no actual SDK interaction or age data.
-    state={...allowedTestStatus,setupAvailable:true};
+    state={testOnly:true,setupAvailable:true,enabled:false,audienceApproved:false,consentReady:false,optionalRewardAvailable:false};
     return Promise.resolve(state);
   };
+  bridge.prepareOptionalReward=()=>Promise.reject(Error('must stay blocked'));
   const f=fixture({filled:64,bridge,muted:true});await settleReward();
   assert.equal(f.els.get('adPrivacyRow').style.display,'');
-  assert.equal(f.els.get('watchAdBtn').style.display,'none');
-  f.click(f.els.get('adPrivacyBtn'));await settleReward();
-  assert.deepEqual(privacyArgs,[[]]);
   assert.equal(f.els.get('watchAdBtn').style.display,'');
-  assert.equal(bridge.calls.length,0,'privacy setup does not automatically request an ad');
-  f.click(f.els.get('watchAdBtn'));
-  assert.equal(bridge.calls.length,1);
-  assert.deepEqual(Object.keys(bridge.calls[0]).sort(),['attemptId','muted']);
-  assert.equal(bridge.calls[0].muted,true);
-  bridge.settle('dismissed',false);await settleReward();
+  f.click(f.els.get('adPrivacyBtn'));await settleReward();await settleReward();
+  assert.deepEqual(privacyArgs,[[]]);
+  assert.equal(f.els.get('watchAdBtn').style.display,'none');
+  assert.equal(f.els.get('rewardSetupBtn').style.display,'none');
+  f.click(f.els.get('watchAdBtn'));await settleReward();assert.equal(bridge.calls.length,0);
   assert.equal(f.game.state().continuesLeft,5);
 });
 test('a stale native status cannot re-enable ads after a newer denied status',async()=>{
@@ -385,7 +380,7 @@ test('QA source isolation: sample IDs only, SDK-free default/release, native age
   assert.ok(gradle.includes("providers.gradleProperty('brickAdmobQa').getOrElse('false') == 'true'"));
   assert.ok(gradle.includes("java.srcDirs = brickAdmobQa ? ['src/admobQa/java'] : ['src/debug/java']"));
   assert.ok(gradle.includes("java.srcDirs = ['src/release/java']"));
-  assert.ok(gradle.includes('applicationIdSuffix ".admobqavoice1"'));
+  assert.ok(gradle.includes('applicationIdSuffix ".admobqavoice2"'));
   assert.ok(gradle.includes("debugImplementation 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0'"));
   assert.ok(gradle.includes("debugImplementation 'com.google.android.ump:user-messaging-platform:4.0.0'"));
   assert.ok(!current.includes('com.google.android.gms.ads.APPLICATION_ID'));
@@ -516,12 +511,13 @@ test('only QA gets explicit reward controls and setup state; declined result nev
   const web=fixture({filled:64});await settleReward();
   assert.equal(web.els.get('rewardInfo').style.display,'none');
   assert.equal(web.els.get('rewardSetupBtn').style.display,'none');
-  const bridge=mockReward({...allowedTestStatus,enabled:false,consentReady:false,setupAvailable:true});
+  const bridge=mockReward({...allowedTestStatus,enabled:false,consentReady:false,setupAvailable:true,optionalRewardAvailable:true});
   bridge.openPrivacySettings=()=>Promise.resolve({});
+  bridge.prepareOptionalReward=()=>Promise.resolve({});
   const qa=fixture({filled:64,bridge});await settleReward();
   assert.equal(qa.els.get('watchAdBtn').style.display,'none');
   assert.equal(qa.els.get('rewardSetupBtn').style.display,'');
-  assert.match(qa.els.get('rewardInfo').textContent,/unavailable/);
+  assert.match(qa.els.get('rewardInfo').textContent,/Optional test ad/);
   assert.equal(qa.game.state().continuesLeft,5);
 });
 test('native source uses bundled MP3 voice and hardware-aware system haptics without forced vibration or Google calls',()=>{
@@ -628,54 +624,123 @@ test('manual scenery never changes the exact scoring or line clear and does not 
  assert.equal(world.game.state().continuesLeft,5);
 });
 
-test('eligible QA game-over opens privacy automatically once and no ad before a user chooses',async()=>{
-  let status={testOnly:true,setupAvailable:true,enabled:false,audienceApproved:false,consentReady:false,automaticPrivacyAvailable:true};
-  const bridge=mockReward();const automatic=[],manual=[];
+test('first trusted Tap to Play selects one neutral age range and remembered cold choice makes no further modal',async()=>{
+  for(const choice of ['adult','underage','unknown']){
+    let local=null,dialogCount=0,setupCount=0;
+    const state=()=>({testOnly:true,setupAvailable:true,enabled:false,audienceApproved:local==='adult',
+      consentReady:false,needsAgeChoice:local===null,optionalRewardAvailable:local==='adult'});
+    const bridge=mockReward();bridge.getStatus=()=>Promise.resolve(state());
+    bridge.chooseAudience=(...args)=>{assert.deepEqual(args,[]);if(local===null){dialogCount++;local=choice;}return Promise.resolve(state());};
+    bridge.prepareOptionalReward=()=>{setupCount++;return Promise.resolve(state());};
+    bridge.openPrivacySettings=()=>Promise.resolve(state());
+    const first=fixture({bridge,online:false});await settleReward();
+    assert.equal(dialogCount,0,'no age or consent request on boot before play');
+    first.els.get('splashScreen').emit('click',{isTrusted:false});await settleReward();assert.equal(dialogCount,0);
+    first.click(first.els.get('splashScreen'));first.click(first.els.get('splashScreen'));
+    await settleReward();await settleReward();assert.equal(dialogCount,1);
+    assert.ok(first.els.get('splashScreen').classList.contains('hidden'));
+    assert.equal(setupCount,0);assert.equal(bridge.calls.length,0);
+    const cold=fixture({bridge,filled:64});await settleReward();
+    cold.click(cold.els.get('splashScreen'));await settleReward();await settleReward();
+    assert.equal(dialogCount,1,'remembered local choice means no second dialog');
+    assert.equal(cold.els.get('rewardSetupBtn').style.display,choice==='adult'?'':'none');
+    assert.equal(cold.els.get('watchAdBtn').style.display,'none');
+    assert.equal(setupCount,0);assert.equal(bridge.calls.length,0);
+  }
+});
+
+test('one trusted adult Watch tap checks eligible Google status and directly requests one sample ad if no new form required',async()=>{
+  let status={testOnly:true,setupAvailable:true,enabled:false,audienceApproved:true,consentReady:false,optionalRewardAvailable:true};
+  const bridge=mockReward();const prepare=[],settings=[];
   bridge.getStatus=()=>Promise.resolve(status);
-  bridge.beginAutomaticPrivacy=(...args)=>{automatic.push(args);status={...allowedTestStatus,setupAvailable:true,automaticPrivacyAvailable:false};return Promise.resolve(status);};
-  bridge.openPrivacySettings=(...args)=>{manual.push(args);return Promise.resolve(status);};
-  const f=fixture({filled:64,bridge});await settleReward();await settleReward();
-  assert.deepEqual(automatic,[[]]);assert.deepEqual(manual,[]);
-  assert.equal(f.els.get('watchAdBtn').style.display,'');
-  assert.equal(bridge.calls.length,0);
+  bridge.chooseAudience=()=>Promise.resolve(status);
+  bridge.prepareOptionalReward=(...args)=>{prepare.push(args);status={...allowedTestStatus,setupAvailable:true,optionalRewardAvailable:true,requiresUserWatchAgain:false};return Promise.resolve(status);};
+  bridge.openPrivacySettings=(...args)=>{settings.push(args);return Promise.resolve(status);};
+  const f=fixture({filled:64,bridge});await settleReward();
+  assert.deepEqual(prepare,[]);assert.deepEqual(settings,[]);
+  assert.equal(f.els.get('rewardSetupBtn').style.display,'');
+  f.click(f.els.get('rewardSetupBtn'),{isTrusted:false});await settleReward();assert.deepEqual(prepare,[]);
+  f.click(f.els.get('rewardSetupBtn'));f.click(f.els.get('rewardSetupBtn'));await settleReward();await settleReward();
+  assert.deepEqual(prepare,[[]]);assert.deepEqual(settings,[]);assert.equal(bridge.calls.length,1,'same Watch tap only');
   f.click(f.els.get('watchAdBtn'));assert.equal(bridge.calls.length,1);
   bridge.settle('earned',true);await settleReward();assert.equal(f.game.state().continuesLeft,4);
 });
-test('automatic privacy cannot nag after a declined or failed attempt; free play remains available',async()=>{
-  const status={testOnly:true,setupAvailable:true,enabled:false,audienceApproved:false,consentReady:false,automaticPrivacyAvailable:true};
+
+test('required/unknown Google form or ambiguous result never auto shows; renewed trusted Watch remains voluntary',async()=>{
+ for(const marker of [true,undefined]){
+  let status={testOnly:true,setupAvailable:true,enabled:false,audienceApproved:true,consentReady:false,optionalRewardAvailable:true};
+  const bridge=mockReward();bridge.getStatus=()=>Promise.resolve(status);
+  bridge.openPrivacySettings=()=>Promise.resolve(status);
+  bridge.prepareOptionalReward=()=>{status={...allowedTestStatus,setupAvailable:true,optionalRewardAvailable:true,requiresUserWatchAgain:marker};return Promise.resolve(status);};
+  const f=fixture({filled:64,bridge});await settleReward();f.click(f.els.get('rewardSetupBtn'));
+  await settleReward();await settleReward();assert.equal(bridge.calls.length,0);assert.equal(f.els.get('watchAdBtn').style.display,'');
+  f.click(f.els.get('watchAdBtn'));assert.equal(bridge.calls.length,1);
+  bridge.settle('dismissed',false);await settleReward();assert.equal(f.game.state().continuesLeft,5);
+ }
+});
+
+test('late no-form eligibility cannot display an ad after restart, mute, background, offline or timeout',async()=>{
+ for(const reason of ['restart','mute','background','offline','timeout']){
+  let status={testOnly:true,setupAvailable:true,enabled:false,audienceApproved:true,consentReady:false,optionalRewardAvailable:true};
+  let resolve;const bridge=mockReward();bridge.getStatus=()=>Promise.resolve(status);
+  bridge.openPrivacySettings=()=>Promise.resolve(status);
+  bridge.prepareOptionalReward=()=>new Promise(r=>{resolve=r;});
+  const f=fixture({filled:64,bridge});await settleReward();f.click(f.els.get('rewardSetupBtn'));assert.equal(typeof resolve,'function');
+  if(reason==='restart'){f.click(f.els.get('restartBtn'));assert.equal(f.game.state().gameOver,false);assert.equal(f.game.state().adInProgress,false);}
+  if(reason==='mute')f.click(f.els.get('muteBtn'));
+  if(reason==='background'){f.doc.hidden=true;f.doc.emit('visibilitychange');f.doc.hidden=false;f.doc.emit('visibilitychange');}
+  if(reason==='offline')f.events.emit('offline'); // explicit invalidation also prevents later online continuation
+  if(reason==='timeout')f.advance(30001);
+  status={...allowedTestStatus,setupAvailable:true,optionalRewardAvailable:true,requiresUserWatchAgain:false};
+  resolve(status);await settleReward();await settleReward();
+  assert.equal(bridge.calls.length,0,reason);assert.equal(f.game.state().continuesLeft,5);
+ }
+});
+
+test('failed/declined fresh Google eligibility never retries automatically or awards life; free play remains',async()=>{
+  const status={testOnly:true,setupAvailable:true,enabled:false,audienceApproved:true,consentReady:false,optionalRewardAvailable:true};
   for(const reject of [false,true]){
-    const bridge=mockReward(status);let auto=0;
+    const bridge=mockReward(status);let count=0;
     bridge.openPrivacySettings=()=>Promise.resolve(status);
-    bridge.beginAutomaticPrivacy=()=>{auto++;return reject?Promise.reject(Error('offline')):Promise.resolve(status);};
-    const f=fixture({filled:64,bridge});await settleReward();await settleReward();
-    f.events.emit('online');await settleReward();
-    assert.equal(auto,1);assert.equal(bridge.calls.length,0);
+    bridge.prepareOptionalReward=()=>{count++;return reject?Promise.reject(Error('offline')):Promise.resolve(status);};
+    const f=fixture({filled:64,bridge});await settleReward();assert.equal(count,0);
+    f.click(f.els.get('rewardSetupBtn'));await settleReward();await settleReward();f.events.emit('online');await settleReward();
+    assert.equal(count,1);assert.equal(bridge.calls.length,0);
     assert.equal(f.els.get('watchAdBtn').style.display,'none');
     f.click(f.els.get('restartBtn'));assert.equal(f.game.state().gameOver,false);
   }
 });
-test('automatic privacy is absent in offline, ordinary play, Zen and non-QA builds',async()=>{
-  const approved={testOnly:true,setupAvailable:true,enabled:false,audienceApproved:false,consentReady:false,automaticPrivacyAvailable:true};
-  for(const [options,status] of [[{filled:64,online:false},approved],[{},approved],[{filled:64,mode:'zen'},approved],[{filled:64},{...approved,setupAvailable:false}],[{filled:64},{...approved,testOnly:false}]]){
-    const bridge=mockReward(status);let auto=0;
+
+test('unknown, underage, offline, opted out, ordinary play, Zen and non-QA cannot prepare optional reward',async()=>{
+  const adult={testOnly:true,setupAvailable:true,enabled:false,audienceApproved:true,consentReady:false,optionalRewardAvailable:true};
+  for(const [options,status] of [[{filled:64,online:false},adult],[{},adult],[{filled:64,mode:'zen'},adult],
+    [{filled:64},{...adult,audienceApproved:false}],[{filled:64},{...adult,optionalRewardAvailable:false}],
+    [{filled:64},{...adult,testOnly:false}]]){
+    const bridge=mockReward(status);let count=0;
     bridge.openPrivacySettings=()=>Promise.resolve(status);
-    bridge.beginAutomaticPrivacy=()=>{auto++;return Promise.resolve(status);};
-    const f=fixture({...options,bridge});await settleReward();assert.equal(auto,0);assert.equal(bridge.calls.length,0);
+    bridge.prepareOptionalReward=()=>{count++;return Promise.resolve(status);};
+    const f=fixture({...options,bridge});await settleReward();
+    assert.equal(f.els.get('rewardSetupBtn').style.display,'none');
+    f.click(f.els.get('rewardSetupBtn'));await settleReward();assert.equal(count,0);assert.equal(bridge.calls.length,0);
   }
 });
-test('native automatic entry retains adult and privacy gates and never auto-shows ads',()=>{
+
+test('native chooser stores coarse local selection only and does not request consent or ads; no duplicate proprietary modal',()=>{
   const qa=fs.readFileSync(path.join(base,'android/app/src/admobQa/java/io/github/ellamachine/brickdrop/GoogleTestRewardProvider.java'),'utf8');
-  assert.match(qa,/!ageResolved && !automaticPrivacyOffered/);
-  assert.match(qa,/automaticPrivacyOffered = true;\s+settingsCall = call;\s+showAgeRange/);
-  assert.match(qa,/if \(which != 2\) \{ declineAge\(generation\); return; \}/);
-  assert.match(qa,/adultConfirmed = true;\s+showOptIn\(generation\)/);
-  assert.match(qa,/locallyOptedIn = true;\s+refreshConsent\(generation\)/);
-  assert.match(qa,/!adultConfirmed \|\| !locallyOptedIn/);
-  assert.match(qa,/consentInformation\.canRequestAds\(\)/);
+  assert.match(qa,/audience != BrickAudienceChoice.UNSET/);
+  assert.match(qa,/preferences.edit\(\).putString\("audience", selected.name\(\)\).commit\(\)/);
+  assert.match(qa,/Skip — play without ads/);
+  assert.match(qa,/invalidateConsent\(\);[\s\S]+?adultConfirmed = audience.allowsAdultAds/);
+  assert.match(qa,/!adultConfirmed \|\| adsDisabled \|\| !locallyOptedIn/);
+  assert.match(qa,/loadAndShowConsentFormIfRequired/);
+  assert.match(qa,/beforeForm != ConsentInformation.ConsentStatus.NOT_REQUIRED/);
+  assert.match(qa,/beforeForm != ConsentInformation.ConsentStatus.OBTAINED/);
+  assert.match(html,/intentStillCurrent\(intent\)/);
+  assert.doesNotMatch(qa,/beginAutomaticPrivacy|showOptIn/);
+  assert.doesNotMatch(html,/beginAutomaticPrivacy/);
   assert.equal((qa.match(/RewardedAd\.load\(/g)||[]).length,1);
   assert.equal((qa.match(/ad\.show\(/g)||[]).length,1);
 });
-
 
 test('voice bank covers every exact existing phrase and each clip has MP3 frames and valid bounded bytes',()=>{
  const bank=JSON.parse(fs.readFileSync(path.join(base,'assets/voice-bank.json'),'utf8'));

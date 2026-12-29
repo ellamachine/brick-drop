@@ -12,7 +12,7 @@ root = ET.parse(evidence / "manifest.xml").getroot()
 android = "{http://schemas.android.com/apk/res/android}"
 application = root.find("application")
 assert application is not None
-assert root.get("package") == "io.github.ellamachine.brickdrop" + (".admobqavoice1" if qa else "")
+assert root.get("package") == "io.github.ellamachine.brickdrop" + (".admobqavoice2" if qa else "")
 metadata = {m.get(android + "name"): m.get(android + "value") for m in application.findall("meta-data")}
 permissions = {p.get(android + "name") for p in root.findall("uses-permission")}
 for p in ("com.google.android.gms.permission.AD_ID", "android.permission.ACCESS_COARSE_LOCATION", "android.permission.ACCESS_FINE_LOCATION", "android.permission.VIBRATE"):
@@ -22,7 +22,7 @@ app_id = metadata.get("com.google.android.gms.ads.APPLICATION_ID")
 if qa:
     assert app_id == "ca-app-pub-3940256099942544~3347511713", app_id
     assert application.get(android + "allowBackup") == "false"
-    assert application.get(android + "label") == "Brick Drop (VOICE TEST ADS)"
+    assert application.get(android + "label") == "Brick Drop (AGE TEST ADS)"
 else:
     assert app_id is None
     assert not any("ads" in (p.get(android + "name") or "").lower() for p in application.findall("provider"))
@@ -36,6 +36,8 @@ for dep in deps:
 with zipfile.ZipFile(apk) as package:
     descriptor = b"Lio/github/ellamachine/brickdrop/BrickFeedbackPlugin;"
     assert any(descriptor in package.read(name) for name in package.namelist() if name.startswith("classes") and name.endswith(".dex")), "Native feedback bridge not packaged"
+    dex = b"".join(package.read(n) for n in package.namelist() if n.startswith("classes") and n.endswith(".dex"))
+    assert b"chooseAudience" in dex and b"prepareOptionalReward" in dex and b"beginAutomaticPrivacy" not in dex
     for f in ("index.html", "sw.js", "manifest.webmanifest", "assets/env-snow.jpg", "assets/env-jungle.jpg", "assets/env-volcano.jpg", "assets/env-spring.jpg", "assets/env-summer.jpg", "assets/env-autumn.jpg", "assets/env-desert.jpg", "assets/env-cosmos.jpg", "assets/voice-bank.json", "assets/voice-license.txt"):
         expected = pathlib.Path("www", f).read_bytes()
         assert package.read("assets/public/" + f) == expected, f
@@ -43,9 +45,13 @@ suite = pathlib.Path("android/app/build/test-results/testDebugUnitTest/TEST-io.g
 tests = ET.parse(suite).getroot()
 assert int(tests.get("tests", "0")) == 6, tests.attrib
 assert all(int(tests.get(k, "0")) == 0 for k in ("failures", "errors", "skipped")), tests.attrib
+audience_suite = pathlib.Path("android/app/build/test-results/testDebugUnitTest/TEST-io.github.ellamachine.brickdrop.BrickAudienceChoiceTest.xml")
+audience_tests = ET.parse(audience_suite).getroot()
+assert int(audience_tests.get("tests", "0")) == 3, audience_tests.attrib
+assert all(int(audience_tests.get(k, "0")) == 0 for k in ("failures", "errors", "skipped")), audience_tests.attrib
 providers = [p.get(android + "name") for p in application.findall("provider")]
 (evidence / "package-check.txt").write_text(
-    f"PASS: debug QA={qa}, package={root.get('package')}, six native lifecycle tests, exact assets, permission and dependency gates.\n"
+    f"PASS: debug QA={qa}, package={root.get('package')}, six native lifecycle and three audience-choice tests, exact assets, permission and dependency gates.\n"
     f"Providers for manual startup/manifest review: {providers}\n"
     "No runtime AdMob or UMP requests were tested. This is not device acceptance.\n"
 )

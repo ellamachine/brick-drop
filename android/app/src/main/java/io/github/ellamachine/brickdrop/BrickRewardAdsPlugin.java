@@ -12,11 +12,13 @@ public final class BrickRewardAdsPlugin extends Plugin {
 
     @Override public void load() {
         provider = BrickRewardProviderFactory.create(getActivity());
+        if (getActivity() != null && getActivity().getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) provider.onResume();
     }
 
     @PluginMethod public void getStatus(PluginCall call) { provider.getStatus(call); }
     @PluginMethod public void openPrivacySettings(PluginCall call) { provider.openPrivacySettings(call); }
-    @PluginMethod public void beginAutomaticPrivacy(PluginCall call) { provider.beginAutomaticPrivacy(call); }
+    @PluginMethod public void chooseAudience(PluginCall call) { provider.chooseAudience(call); }
+    @PluginMethod public void prepareOptionalReward(PluginCall call) { provider.prepareOptionalReward(call); }
     @PluginMethod public void requestLife(PluginCall call) { provider.requestLife(call); }
     @PluginMethod public void cancelAttempt(PluginCall call) { provider.cancelAttempt(call); }
 

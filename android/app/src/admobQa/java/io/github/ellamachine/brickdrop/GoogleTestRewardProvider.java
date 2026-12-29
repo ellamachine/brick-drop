@@ -3,6 +3,7 @@ package io.github.ellamachine.brickdrop;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -33,15 +34,17 @@ import java.util.List;
 final class GoogleTestRewardProvider implements BrickRewardProvider {
     private static final String TEST_APP_ID = "ca-app-pub-3940256099942544~3347511713";
     private static final String TEST_REWARDED_UNIT = "ca-app-pub-3940256099942544/5224354917";
-    private static final String QA_PACKAGE = "io.github.ellamachine.brickdrop.admobqavoice1";
+    private static final String QA_PACKAGE = "io.github.ellamachine.brickdrop.admobqavoice2";
     private final Activity activity;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final boolean qaPackage;
 
     // The audience of the app is not the age of the individual. No age is supplied by JS.
-    // Native age declaration is only held for this Activity/process; unknown/under 18 is off.
-    private boolean ageResolved;
-    private boolean automaticPrivacyOffered;
+    // Only coarse local age choice is remembered; never a date of birth or account identity.
+    // UMP and request permission are fresh, process-local, and fail closed.
+    private final SharedPreferences preferences;
+    private BrickAudienceChoice audience;
+    private boolean adsDisabled;
     private boolean adultConfirmed;
     private boolean locallyOptedIn;
     private boolean consentFresh;
@@ -49,6 +52,7 @@ final class GoogleTestRewardProvider implements BrickRewardProvider {
     private static final long CONSENT_SESSION_LIMIT_MS = 12L * 60L * 60L * 1000L;
     private ConsentInformation consentInformation;
     private boolean awaitingConsentUpdate;
+    private boolean requiresUserWatchAgain = true;
 
     private boolean sdkReady;
     private boolean initializationRunning;
@@ -74,6 +78,14 @@ final class GoogleTestRewardProvider implements BrickRewardProvider {
     GoogleTestRewardProvider(Activity activity) {
         this.activity = activity;
         this.qaPackage = QA_PACKAGE.equals(activity.getPackageName());
+        preferences = activity.getSharedPreferences("brick-local-audience-v1", Context.MODE_PRIVATE);
+        try {
+            audience = BrickAudienceChoice.fromStored(preferences.getString("audience", null));
+            adsDisabled = preferences.getBoolean("adsDisabled", false);
+        } catch (RuntimeException failure) {
+            audience = BrickAudienceChoice.UNKNOWN; adsDisabled = true;
+        }
+        adultConfirmed = audience.allowsAdultAds();
     }
 
     private void onMain(Runnable operation) {
@@ -87,7 +99,7 @@ final class GoogleTestRewardProvider implements BrickRewardProvider {
 
     private boolean consentAllowsRequests() {
         // canRequestAds is not consulted until a fresh, successful UMP update/form.
-        if (!activityValid() || !adultConfirmed || !locallyOptedIn ||
+        if (!activityValid() || !adultConfirmed || adsDisabled || !locallyOptedIn ||
                 !consentFresh || consentInformation == null ||
                 SystemClock.elapsedRealtime() - consentFreshAt >= CONSENT_SESSION_LIMIT_MS) return false;
         try { return consentInformation.canRequestAds(); }
@@ -98,29 +110,45 @@ final class GoogleTestRewardProvider implements BrickRewardProvider {
         return consentAllowsRequests() && sdkReady;
     }
 
-    private boolean automaticPrivacyAvailable() {
-        return activityValid() && resumed && !ageResolved && !automaticPrivacyOffered &&
-                settingsCall == null && active == null;
+    private boolean optionalRewardAvailable() {
+        return activityValid() && adultConfirmed && !adsDisabled && settingsCall == null && active == null;
     }
 
     private com.getcapacitor.JSObject currentStatus() {
         com.getcapacitor.JSObject status = BrickRewardProvider.status(activityValid(), readyForReward(),
                 adultConfirmed, consentAllowsRequests());
-        status.put("automaticPrivacyAvailable", automaticPrivacyAvailable());
+        status.put("needsAgeChoice", activityValid() && audience == BrickAudienceChoice.UNSET);
+        status.put("optionalRewardAvailable", optionalRewardAvailable());
+        status.put("adsDisabled", adsDisabled);
+        status.put("requiresUserWatchAgain", requiresUserWatchAgain);
         return status;
     }
 
-    // The first eligible game-over is a natural pause. Do not show it again in this Activity.
-    // Native age, local opt-in and fresh UMP checks are still required, even on this path.
-    @Override public void beginAutomaticPrivacy(PluginCall call) {
+    // Only called from trusted Tap to Play; no network, SDK, or ad action.
+    @Override public void chooseAudience(PluginCall call) {
         onMain(() -> {
-            if (!automaticPrivacyAvailable()) {
-                call.resolve(currentStatus());
-                return;
+            if (!activityValid() || !resumed || audience != BrickAudienceChoice.UNSET ||
+                    settingsCall != null || active != null) {
+                call.resolve(currentStatus()); return;
             }
-            automaticPrivacyOffered = true;
             settingsCall = call;
             showAgeRange(++settingsGeneration);
+        });
+    }
+
+    // The user's voluntary bonus CTA is the local opt-in to check current Google choices.
+    // No duplicate proprietary consent prompt; an actual Google form is shown only if required.
+    // This method does not load/show an ad; the trusted Watch intent may continue
+    // only when the fresh check explicitly reports no new required consent form.
+    @Override public void prepareOptionalReward(PluginCall call) {
+        onMain(() -> {
+            if (!optionalRewardAvailable() || !resumed || readyForReward()) {
+                call.resolve(currentStatus()); return;
+            }
+            settingsCall = call;
+            requiresUserWatchAgain = true;
+            locallyOptedIn = true;
+            refreshConsent(++settingsGeneration);
         });
     }
 
@@ -130,7 +158,7 @@ final class GoogleTestRewardProvider implements BrickRewardProvider {
 
     /**
      * Native, explicit privacy/age UI. The WebView cannot set an age or consent value.
-     * A not-adult/unknown response is not prompted again in this Activity.
+     * A remembered response is never automatically prompted again; correction is deliberate.
      */
     @Override public void openPrivacySettings(PluginCall call) {
         onMain(() -> {
@@ -140,9 +168,7 @@ final class GoogleTestRewardProvider implements BrickRewardProvider {
             }
             settingsCall = call;
             final int generation = ++settingsGeneration;
-            if (!ageResolved) showAgeRange(generation);
-            else if (!adultConfirmed) finishSettings(generation);
-            else showOptions(generation);
+            showOptions(generation);
         });
     }
 
@@ -159,34 +185,45 @@ final class GoogleTestRewardProvider implements BrickRewardProvider {
         call.resolve(currentStatus());
     }
 
-    private void declineAge(int generation) {
-        if (!settingsCurrent(generation)) return;
-        ageResolved = true;
-        adultConfirmed = false;
+    private void invalidateConsent() {
+        requiresUserWatchAgain = true;
         locallyOptedIn = false;
         consentFresh = false;
         initializationPermitted = false;
+        awaitingConsentUpdate = false;
+    }
+
+    private void storeAudience(int generation, BrickAudienceChoice selected) {
+        if (!settingsCurrent(generation)) return;
+        // Corrections always invalidate any old authorization. Never persist a consent grant.
+        invalidateConsent();
+        try {
+            boolean saved = preferences.edit().putString("audience", selected.name()).commit();
+            audience = saved ? selected : BrickAudienceChoice.UNKNOWN;
+        } catch (RuntimeException failure) { audience = BrickAudienceChoice.UNKNOWN; }
+        adultConfirmed = audience.allowsAdultAds();
         finishSettings(generation);
     }
 
+    private void storeAdsDisabled(boolean value) {
+        invalidateConsent();
+        try { adsDisabled = preferences.edit().putBoolean("adsDisabled", value).commit() ? value : true; }
+        catch (RuntimeException failure) { adsDisabled = true; }
+    }
+
     private void showAgeRange(int generation) {
+        if (!settingsCurrent(generation)) return;
         try {
             ownedDialog = new AlertDialog.Builder(activity)
-                    .setTitle("Age range")
-                    .setItems(new String[]{"Under 13", "13–17", "18 or older", "Prefer not to answer"},
-                            (dialog, which) -> {
-                                if (!settingsCurrent(generation)) return;
-                                if (which != 2) { declineAge(generation); return; }
-                                ageResolved = true;
-                                adultConfirmed = true;
-                                showOptIn(generation);
-                            })
-                    .setNegativeButton("Not now", (dialog, which) -> declineAge(generation))
-                    .setOnCancelListener(dialog -> declineAge(generation))
+                    .setTitle("Choose your age group")
+                    .setItems(new String[]{"Under 13", "13–17", "18 or older", "Prefer not to say"},
+                            (dialog, which) -> storeAudience(generation, BrickAudienceChoice.fromSelection(which)))
+                    .setNegativeButton("Skip — play without ads", (dialog, which) -> storeAudience(generation, BrickAudienceChoice.UNKNOWN))
+                    .setOnCancelListener(dialog -> storeAudience(generation, BrickAudienceChoice.UNKNOWN))
                     .create();
             ownedDialog.show();
         } catch (RuntimeException failure) {
-            declineAge(generation);
+            storeAudience(generation, BrickAudienceChoice.UNKNOWN);
         }
     }
 
@@ -199,56 +236,40 @@ final class GoogleTestRewardProvider implements BrickRewardProvider {
     }
 
     private void showOptions(int generation) {
-        if (!settingsCurrent(generation) || !adultConfirmed) return;
+        if (!settingsCurrent(generation)) return;
         final List<String> labels = new ArrayList<>();
         final List<Runnable> actions = new ArrayList<>();
-        if (!readyForReward()) {
-            labels.add("Review test ad privacy choices");
-            actions.add(() -> showOptIn(generation));
-        }
-        if (privacyOptionsRequired()) {
+        labels.add("Change age group");
+        actions.add(() -> {
+            // Clear the old durable adult choice before showing a correction dialog.
+            // If storage fails, don't pretend a new age choice was saved.
+            invalidateConsent();
+            adultConfirmed = false;
+            audience = BrickAudienceChoice.UNKNOWN;
+            try {
+                if (!preferences.edit().putString("audience", audience.name()).commit()) {
+                    finishSettings(generation); return;
+                }
+            } catch (RuntimeException failure) { finishSettings(generation); return; }
+            showAgeRange(generation);
+        });
+        if (adultConfirmed) {
             labels.add("Review Google privacy choices");
             actions.add(() -> reviewPrivacy(generation));
         }
-        if (locallyOptedIn) {
-            labels.add("Turn off test ads");
-            actions.add(() -> {
-                locallyOptedIn = false;
-                consentFresh = false;
-                initializationPermitted = false;
-                finishSettings(generation);
-            });
+        if (adultConfirmed) {
+            labels.add(adsDisabled ? "Allow optional ad offers" : "Turn off optional ad offers");
+            actions.add(() -> { storeAdsDisabled(!adsDisabled); finishSettings(generation); });
         }
         labels.add("Close");
         actions.add(() -> finishSettings(generation));
         try {
             ownedDialog = new AlertDialog.Builder(activity)
-                    .setTitle("Test ad privacy")
+                    .setTitle("Age & ad privacy")
                     .setItems(labels.toArray(new String[0]), (dialog, which) -> {
                         if (settingsCurrent(generation)) actions.get(which).run();
                     })
                     .setOnCancelListener(dialog -> finishSettings(generation))
-                    .create();
-            ownedDialog.show();
-        } catch (RuntimeException failure) {
-            failConsent(generation);
-        }
-    }
-
-    private void showOptIn(int generation) {
-        if (!settingsCurrent(generation) || !adultConfirmed) return;
-        try {
-            ownedDialog = new AlertDialog.Builder(activity)
-                    .setTitle("Test ad privacy")
-                    .setMessage("Allow optional non-personalized sample ads for continuing a game? Device-location permission is not requested. " +
-                            "You may always play free without watching an ad. Google privacy choices may follow.")
-                    .setPositiveButton("Allow test ads", (dialog, which) -> {
-                        if (!settingsCurrent(generation)) return;
-                        locallyOptedIn = true;
-                        refreshConsent(generation);
-                    })
-                    .setNegativeButton("Not now", (dialog, which) -> failConsent(generation))
-                    .setOnCancelListener(dialog -> failConsent(generation))
                     .create();
             ownedDialog.show();
         } catch (RuntimeException failure) { failConsent(generation); }
@@ -256,6 +277,7 @@ final class GoogleTestRewardProvider implements BrickRewardProvider {
 
     private void failConsent(int generation) {
         if (!settingsCurrent(generation)) return;
+        requiresUserWatchAgain = true;
         locallyOptedIn = false;
         consentFresh = false;
         initializationPermitted = false;
@@ -264,7 +286,7 @@ final class GoogleTestRewardProvider implements BrickRewardProvider {
     }
 
     private void refreshConsent(int generation) {
-        if (!settingsCurrent(generation) || !adultConfirmed || !locallyOptedIn) return;
+        if (!settingsCurrent(generation) || !adultConfirmed || adsDisabled || !locallyOptedIn) { finishSettings(generation); return; }
         consentFresh = false;
         awaitingConsentUpdate = true;
         // Only timeout the network update, not a privacy form the person is reading.
@@ -279,6 +301,12 @@ final class GoogleTestRewardProvider implements BrickRewardProvider {
                         if (!settingsCurrent(generation) || !awaitingConsentUpdate) return;
                         awaitingConsentUpdate = false;
                         try {
+                            // Only explicitly NOT_REQUIRED/OBTAINED before the form step may
+                            // continue the original Watch intent. REQUIRED/UNKNOWN returns to the
+                            // game after Google UI so the player can choose Watch again.
+                            int beforeForm = consentInformation.getConsentStatus();
+                            requiresUserWatchAgain = beforeForm != ConsentInformation.ConsentStatus.NOT_REQUIRED &&
+                                    beforeForm != ConsentInformation.ConsentStatus.OBTAINED;
                             UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity,
                                     formError -> onMain(() -> {
                                         if (!settingsCurrent(generation)) return;
@@ -299,29 +327,38 @@ final class GoogleTestRewardProvider implements BrickRewardProvider {
     }
 
     private boolean canRequestAfterForm() {
-        if (!adultConfirmed || !locallyOptedIn || consentInformation == null) return false;
+        if (!adultConfirmed || adsDisabled || !locallyOptedIn || consentInformation == null) return false;
         try { return consentInformation.canRequestAds(); }
         catch (RuntimeException | LinkageError failure) { return false; }
     }
 
     private void reviewPrivacy(int generation) {
-        if (!settingsCurrent(generation) || !adultConfirmed || !privacyOptionsRequired()) {
-            finishSettings(generation);
-            return;
+        if (!settingsCurrent(generation) || !adultConfirmed) {
+            finishSettings(generation); return;
         }
-        consentFresh = false;
-        initializationPermitted = false;
+        invalidateConsent();
+        // Only the explicit Settings privacy action may refresh Google choices here.
+        // Never initialize or request an ad as a result of privacy review.
+        awaitingConsentUpdate = true;
+        main.postDelayed(() -> {
+            if (settingsCurrent(generation) && awaitingConsentUpdate) failConsent(generation);
+        }, 20000);
         try {
-            UserMessagingPlatform.showPrivacyOptionsForm(activity, formError -> onMain(() -> {
-                if (!settingsCurrent(generation)) return;
-                if (formError != null || !canRequestAfterForm()) {
-                    failConsent(generation);
-                    return;
-                }
-                consentFresh = true;
-                consentFreshAt = SystemClock.elapsedRealtime();
-                initializeAfterConsent(generation);
-            }));
+            consentInformation = UserMessagingPlatform.getConsentInformation(activity);
+            consentInformation.requestConsentInfoUpdate(activity, new ConsentRequestParameters.Builder().build(),
+                () -> onMain(() -> {
+                    if (!settingsCurrent(generation) || !awaitingConsentUpdate) return;
+                    awaitingConsentUpdate = false;
+                    if (!privacyOptionsRequired()) { finishSettings(generation); return; }
+                    try {
+                        UserMessagingPlatform.showPrivacyOptionsForm(activity, formError -> onMain(() -> {
+                            if (settingsCurrent(generation)) finishSettings(generation);
+                        }));
+                    } catch (RuntimeException | LinkageError failure) { failConsent(generation); }
+                }),
+                error -> onMain(() -> {
+                    if (settingsCurrent(generation) && awaitingConsentUpdate) failConsent(generation);
+                }));
         } catch (RuntimeException | LinkageError failure) { failConsent(generation); }
     }
 

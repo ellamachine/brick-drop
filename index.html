@@ -1129,7 +1129,7 @@
     <div class="gameover-msg" id="gameoverMsg"></div>
     <button class="btn btn-ad" id="watchAdBtn" style="display:none">&#9654; WATCH TEST AD FOR ONE LIFE <span class="continues-count" id="continuesCount">&times;5</span></button>
     <div class="reward-info" id="rewardInfo" role="status" style="display:none"></div>
-    <button type="button" class="feedback-test-btn" id="rewardSetupBtn" style="display:none">TEST AD PRIVACY</button>
+    <button type="button" class="btn btn-ad" id="rewardSetupBtn" style="display:none">&#9654; WATCH TEST AD FOR ONE LIFE</button>
     <button class="btn btn-danger" id="restartBtn">PLAY AGAIN FREE</button>
     <button class="btn btn-share" id="shareBtn">&#128228; SHARE SCORE</button>
   </div>
@@ -1247,7 +1247,7 @@
 
     <div class="feedback-test"><button type="button" class="feedback-test-btn" id="hapticsTestBtn">TEST HAPTICS</button><span id="hapticsStatus" role="status">Uses device touch feedback</span></div>
     <div class="setting-row" id="adPrivacyRow" style="display:none">
-      <span class="setting-label">TEST AD PRIVACY <span id="adPrivacyState" style="display:block;letter-spacing:.06em;font-size:9px;margin-top:3px">OFF</span></span>
+      <span class="setting-label">AGE &amp; AD PRIVACY <span id="adPrivacyState" style="display:block;letter-spacing:.06em;font-size:9px;margin-top:3px">OFF</span></span>
       <button type="button" class="icon-btn" id="adPrivacyBtn" aria-label="Open test ad privacy settings" style="width:auto;padding:0 10px;font-size:10px;font-weight:900;">OPEN</button>
     </div>
     <button class="btn" id="closeSettingsBtn">DONE</button>
@@ -3462,6 +3462,8 @@
 
   muteBtn.addEventListener('click', function () {
     masterMuted = !masterMuted;
+    invalidatePreparingReward();
+    if (rewardPending) cancelRewardAttempt();
     localStorage.setItem('brickdrop.muted', masterMuted ? '1' : '0');
     muteBtn.innerHTML = masterMuted ? '&#128263;' : '&#128266;';
     muteBtn.setAttribute('aria-pressed', String(masterMuted));
@@ -3538,7 +3540,8 @@
   var rewardSetupAvailable = false;
   var rewardSetupBusy = false;
   var rewardStatusGeneration = 0;
-  var rewardAutoPrivacyOffered = false;
+  var rewardOfferAvailable = false;
+  var rewardPreparingIntent = null;
   var rewardPending = null;
   var rewardSerial = 0;
   function nativeRewardBridge() {
@@ -3552,7 +3555,7 @@
     return rewardAvailable && navigator.onLine !== false && gameOver && !campaignComplete && continuesLeft > 0 &&
       (gameMode === 'classic' || gameMode === 'timed');
   }
-  function automaticRewardPrivacyEligible() {
+  function rewardBonusModeEligible() {
     return gameOver && !campaignComplete && continuesLeft > 0 &&
       (gameMode === 'classic' || gameMode === 'timed');
   }
@@ -3560,19 +3563,19 @@
     var btn = document.getElementById('watchAdBtn');
     if (!btn) return;
     btn.style.display = rewardEligible() ? '' : 'none';
-    btn.disabled = !!rewardPending;
-    var eligibleMode = automaticRewardPrivacyEligible();
+    btn.disabled = !!rewardPending || rewardSetupBusy || rewardChecking;
+    var eligibleMode = rewardBonusModeEligible();
     var info = document.getElementById('rewardInfo');
     var setup = document.getElementById('rewardSetupBtn');
     if (info) {
-      info.style.display = rewardSetupAvailable && eligibleMode ? '' : 'none';
+      info.style.display = (rewardAvailable || rewardOfferAvailable) && eligibleMode ? '' : 'none';
       info.textContent = navigator.onLine === false ? 'Offline — test ad unavailable. Play again free.' : rewardPending ? 'Opening optional test ad…' : rewardChecking ? 'Checking test-ad availability…' :
-        rewardSetupBusy ? 'Review privacy settings…' : (rewardNotice || (rewardAvailable ?
+        rewardSetupBusy ? 'Checking optional test ad…' : (rewardNotice || (rewardAvailable ?
           'Optional test ad: earn one life, or play again free.' :
-          'Test ad unavailable until adult privacy setup is completed.'));
+          'Optional test ad: earn one life, or play again free.'));
     }
     if (setup) {
-      setup.style.display = rewardSetupAvailable && eligibleMode && !rewardAvailable && navigator.onLine !== false ? '' : 'none';
+      setup.style.display = rewardOfferAvailable && eligibleMode && !rewardAvailable && navigator.onLine !== false ? '' : 'none';
       setup.disabled = rewardSetupBusy || rewardChecking || !!rewardPending;
     }
     document.getElementById('continuesCount').textContent = '\u00d7' + continuesLeft;
@@ -3585,6 +3588,14 @@
     }
   }
   function updateContinuesDisplay() { setRewardControls(); }
+  function applyNativeRewardStatus(native, status) {
+    rewardAvailable = !!(status && status.testOnly === true && status.enabled === true &&
+      status.consentReady === true && status.audienceApproved === true);
+    rewardSetupAvailable = !!(status && status.testOnly === true && status.setupAvailable === true &&
+      typeof native.openPrivacySettings === 'function');
+    rewardOfferAvailable = !!(status && status.testOnly === true && status.audienceApproved === true &&
+      status.optionalRewardAvailable === true && typeof native.prepareOptionalReward === 'function');
+  }
   async function refreshRewardStatus() {
     if (rewardPending || rewardSetupBusy) return;
     var generation = ++rewardStatusGeneration;
@@ -3592,66 +3603,87 @@
     rewardChecking = true;
     setRewardControls();
     var native = nativeRewardBridge();
-    if (!native) { rewardSetupAvailable = false; rewardChecking = false; setRewardControls(); return; }
+    if (!native) { rewardSetupAvailable = false; rewardOfferAvailable = false; rewardChecking = false; setRewardControls(); return; }
     try {
       var status = await native.getStatus();
       if (generation !== rewardStatusGeneration || rewardPending || rewardSetupBusy) return;
-      rewardAvailable = !!(status && status.testOnly === true && status.enabled === true &&
-        status.consentReady === true && status.audienceApproved === true);
-      rewardSetupAvailable = !!(status && status.testOnly === true && status.setupAvailable === true &&
-        typeof native.openPrivacySettings === 'function');
-      if (rewardSetupAvailable && !rewardAvailable && !rewardAutoPrivacyOffered &&
-          automaticRewardPrivacyEligible() && navigator.onLine !== false && !document.hidden &&
-          status.automaticPrivacyAvailable === true &&
-          typeof native.beginAutomaticPrivacy === 'function') {
-        rewardAutoPrivacyOffered = true;
-        rewardChecking = false;
-        beginNativeAdPrivacy(native, true);
-        return;
-      }
+      applyNativeRewardStatus(native, status);
     } catch (e) {
       if (generation !== rewardStatusGeneration) return;
       rewardAvailable = false;
       rewardSetupAvailable = false;
+      rewardOfferAvailable = false;
     }
     rewardChecking = false;
     setRewardControls();
   }
-  async function openNativeAdPrivacy() {
+  async function openNativeAdPrivacy(event) {
     var native = nativeRewardBridge();
-    if (!native || !rewardSetupAvailable || rewardSetupBusy || rewardPending || navigator.onLine === false ||
+    if (!event || event.isTrusted === false || !native || !rewardSetupAvailable || rewardSetupBusy || rewardPending ||
         typeof native.openPrivacySettings !== 'function') return;
-    await beginNativeAdPrivacy(native, false);
+    await beginNativeAdPrivacy(native);
   }
-  async function beginNativeAdPrivacy(native, automatic) {
+  function invalidatePreparingReward() { rewardPreparingIntent = null; }
+  function intentStillCurrent(intent) {
+    return rewardPreparingIntent === intent && rewardBonusModeEligible() && navigator.onLine !== false &&
+      !document.hidden && gameMode === intent.mode && board === intent.board && score === intent.score &&
+      continuesLeft === intent.remaining && masterMuted === intent.muted && Date.now() - intent.started < 30000;
+  }
+  async function prepareOptionalTestReward(event) {
+    var native = nativeRewardBridge();
+    if (!event || event.isTrusted === false || !native || !rewardOfferAvailable || rewardSetupBusy || rewardPending ||
+        !rewardBonusModeEligible() || navigator.onLine === false || document.hidden ||
+        typeof native.prepareOptionalReward !== 'function') return;
+    // The one deliberate Watch tap is scoped to this exact game, score, mute state,
+    // and short-lived foreground intent; no unsolicited playback on a later callback.
+    var intent = {mode:gameMode, board:board, score:score, remaining:continuesLeft,
+      muted:masterMuted, started:Date.now()};
+    rewardPreparingIntent = intent;
     ++rewardStatusGeneration;
-    rewardSetupBusy = true;
-    rewardChecking = false;
-    rewardNotice = '';
-    rewardAvailable = false; // no offer while the native age/consent UI is open
-    adInProgress = true;
-    setRewardControls();
-    updateMusicGain();
-    cancelVoice();
+    rewardSetupBusy = true; rewardChecking = false; rewardNotice = ''; rewardAvailable = false;
+    adInProgress = true; setRewardControls(); updateMusicGain(); cancelVoice();
+    setTimeout(function () { if (rewardPreparingIntent === intent) invalidatePreparingReward(); }, 30000);
+    var status = null;
+    try { status = await native.prepareOptionalReward(); } catch (e) {}
+    var continueWatch = intentStillCurrent(intent);
+    invalidatePreparingReward();
+    rewardSetupBusy = false; adInProgress = false; updateMusicGain();
+    applyNativeRewardStatus(native, status);
+    if (continueWatch && rewardAvailable && status.requiresUserWatchAgain === false) {
+      // Fresh check explicitly indicates no newly required Google form. Honor only
+      // this already-trusted current Watch tap; never start on passive getStatus.
+      setRewardControls();
+      await requestRewardedLife(event);
+    } else {
+      if (continueWatch && !rewardAvailable) rewardNotice = 'Test ad unavailable. Try again or play again free.';
+      else if (continueWatch && rewardAvailable) rewardNotice = 'Privacy check complete. Watch the test ad if you still want to.';
+      setRewardControls();
+      refreshRewardStatus();
+    }
+  }
+  async function beginNativeAdPrivacy(native) {
+    invalidatePreparingReward();
+    ++rewardStatusGeneration;
+    rewardSetupBusy = true; rewardChecking = false; rewardNotice = ''; rewardAvailable = false;
+    adInProgress = true; setRewardControls(); updateMusicGain(); cancelVoice();
     try {
-      // No JS-supplied age, consent, app ID or ad unit. The native dialog makes the decision.
-      if (automatic) await native.beginAutomaticPrivacy();
-      else await native.openPrivacySettings();
+      // No JS-supplied age, consent, app ID or unit; this Settings path never requests an ad.
+      await native.openPrivacySettings();
     } catch (e) {}
-    rewardSetupBusy = false;
-    adInProgress = false;
-    updateMusicGain();
-    refreshRewardStatus();
+    rewardSetupBusy = false; adInProgress = false; updateMusicGain(); refreshRewardStatus();
   }
   document.getElementById('adPrivacyBtn').addEventListener('click', openNativeAdPrivacy);
-  document.getElementById('rewardSetupBtn').addEventListener('click', openNativeAdPrivacy);
-  window.addEventListener('offline', setRewardControls);
+  document.getElementById('rewardSetupBtn').addEventListener('click', prepareOptionalTestReward);
+  window.addEventListener('offline', function () { invalidatePreparingReward(); if (rewardPending) cancelRewardAttempt(); else setRewardControls(); });
   window.addEventListener('online', refreshRewardStatus);
   document.addEventListener('visibilitychange', function () {
+    if (document.hidden) invalidatePreparingReward();
     if (!document.hidden && !rewardPending && !rewardSetupBusy) refreshRewardStatus();
   });
   function cancelRewardAttempt() {
+    invalidatePreparingReward();
     var attempt = rewardPending;
+    if (rewardSetupBusy && !attempt) { adInProgress = false; updateMusicGain(); }
     rewardNotice = '';
     rewardPending = null;
     if (attempt) {
@@ -3664,9 +3696,10 @@
     }
     setRewardControls();
   }
-  async function requestRewardedLife() {
+  async function requestRewardedLife(event) {
+    if (!event || event.isTrusted === false) return;
     var native = nativeRewardBridge();
-    if (!native || !rewardEligible() || rewardPending) return;
+    if (!native || !rewardEligible() || rewardPending || rewardSetupBusy || document.hidden) return;
     var attempt = { id: 'brick-' + Date.now() + '-' + (++rewardSerial), mode: gameMode,
       board: board, score: score, remaining: continuesLeft };
     rewardPending = attempt;
@@ -3953,8 +3986,8 @@
     var _splashSeen = false;
     try { _splashSeen = sessionStorage.getItem('brickdrop.splashSeen') === '1'; } catch(e) {}
     if (_splashEl && !_splashSeen) {
-      var _dismissSplash = function(event) {
-        if (event && event.isTrusted === false) return;
+      var _ageChoiceStarted = false;
+      var _finishSplash = function(event) {
         if (_splashEl.classList.contains('hidden')) return;
         _splashEl.classList.add('hidden');
         try { sessionStorage.setItem('brickdrop.splashSeen', '1'); } catch(e) {}
@@ -3970,6 +4003,20 @@
           if (_splashEl.parentNode) _splashEl.remove();
           setTimeout(maybeStartTutorial, 400);
         }, 650);
+      };
+      var _dismissSplash = function(event) {
+        if (!event || event.isTrusted === false || _ageChoiceStarted || _splashEl.classList.contains('hidden')) return;
+        var native = nativeRewardBridge();
+        _ageChoiceStarted = true;
+        if (native && typeof native.chooseAudience === 'function') {
+          // First-launch age group selection is native, offline, optional, and never an ad/consent request.
+          // It is a no-op when the coarse choice has already been remembered on this installation.
+          try {
+            Promise.resolve(native.chooseAudience()).then(function () {
+              _finishSplash(event); refreshRewardStatus();
+            }).catch(function () { _finishSplash(event); refreshRewardStatus(); });
+          } catch (e) { _finishSplash(event); refreshRewardStatus(); }
+        } else _finishSplash(event);
       };
       _splashEl.addEventListener('click', _dismissSplash);
       _splashEl.addEventListener('touchstart', _dismissSplash, {passive: true});

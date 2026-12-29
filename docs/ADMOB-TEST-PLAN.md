@@ -1,22 +1,6 @@
 # Brick Arrangement — isolated AdMob QA SDK source draft
 
-**Status: source-only draft, NOT compiled, connected, monetized or released.**
-This successor is based on the independently preserved disabled-bridge checkpoint
-BRICK-ADMOB-DISABLED-BRIDGE-DRAFT-20261227-1855
-(source SHA-256 7047dacc10f5d6ad525023e989f1b38d39d511467bc359c58e4b3f4c84104387).
-Ultimate game baseline is clean main 99e0247b7b17543f14af070f7675350b9065023e, unchanged.
-
-Albert stated the game's intended audience is teens and adults. That is not a
-player-age declaration, consent, approval to target minors, or permission to use
-personalized/live ads. For this QA draft only, all test-ad requests require a
-local native declaration of age 18+, optional affirmative app-level permission,
-and a fresh successful Google UMP eligibility check. Under 18, unknown, not
-answered, refusal, expiry, consent update error or no eligibility keeps ads off.
-The game itself remains playable without an age choice or ads. No exact date of
-birth, name, device identifier or age value is sent to JavaScript or stored by
-the game's age screen. The boolean adult declaration lives in the Activity
-provider only; this is voluntary self-declaration for controlled adult QA, not
-verified age assurance or a claim that the production family/teen policy is satisfied.
+**Status: isolated source candidate; no production release, no live ads.** Source parent: verified bundled voice commit 265e664cc02e1becd712cab92acd4623ca4c452f. Previous QA CI run 52611919031 passed both debug variants. Albert confirmed the bundled voice speaks on his tablet. Main remains untouched. The revised test-only app uses the uniquely separate package .admobqavoice2 and a neutral age selection at first Tap to Play. Only a coarse locally stored choice (adult, underage or unknown) is retained; no DOB, sign-in, Google/Apple identity or account data. A skipped or underage choice keeps ordinary gameplay ad-free and is remembered. Deliberate Settings correction invalidates old permission. An adult may turn off optional offers. No actual age verification claim. This is not evidence of production privacy or Families policy compliance.
 
 ## Build isolation
 
@@ -26,7 +10,7 @@ verified age assurance or a claim that the production family/teen policy is sati
 - Only an explicit Gradle **project property** `-PbrickAdmobQa=true` selects the
   alternate debug factory and source folder, its manifest, and conditional
   debugImplementation dependencies. QA applicationId is additionally suffixed
-  `.admobqavoice1`, version name marked, and launcher label uses VOICE TEST ADS. The
+  `.admobqavoice2`, version name marked, and launcher label uses AGE TEST ADS. The
   provider independently verifies that package name before becoming available.
 - Pinned candidate dependencies: Google GMA Next-Gen
   `com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0` and
@@ -54,24 +38,7 @@ verified age assurance or a claim that the production family/teen policy is sati
 
 ## Native age, privacy and reward lifecycle
 
-The common plugin is registered before Capacitor BridgeActivity loads. Factory
-selection defaults to the disabled provider. The QA provider constructor and
-status checks do not initialize ad SDKs or request Google consent. Only the
-native Settings > Test Ad Privacy dialog can prompt a neutral age range
-(Under 13, 13–17, 18 or older, Prefer not to answer), and then ask for voluntary
-test-ad opt-in; underage/unknown waits ad-free for this Activity. There is no
-WebView method that writes age or consent values. The app's QA privacy entry
-is hidden in web/default status, available in the explicit QA build, and
-allows review of required UMP privacy options or turning test ads off.
-The native app-level age declaration and opt-in are local and do not replace
-UMP. UMP uses the official app ID and requestConsentInfoUpdate(), then
-loadAndShowConsentFormIfRequired(); recheck canRequestAds(). No cached status
-fallback after failure. A successful check is limited to this Activity and a
-conservative 12-hour local age/consent session. The privacy control can
-revalidate by explicit user action. Google UMP eligibility does not mean
-personalization consent, and test app IDs may not have configured privacy
-messages. Real UMP message verification needs an approved account and
-published message. Do not fake age or consent to pass the integration.
+Common provider defaults SDK-free. The first trusted Tap to Play in the QA package invokes a neutral native chooser; under13, 13–17, 18 or older, prefer not to say / skip and play without ads. No network, account, SDK initialization or Google consent request occurs from the choice. A remembered coarse local value means no modal on cold restart. No age dialog at Game Over. The optional adult-only Game Over Watch CTA starts fresh UMP when needed and continues that same trusted tap directly into the sample ad only if the native status explicitly reports no newly required consent form, and the game, mode, score, lives, foreground and mute state remain current within 30 seconds. If a required/unknown Google form occurs, return to Game Over, then Watch is available by a new deliberate tap only if eligible. No unsolicited or stale playback, no duplicate proprietary consent toggle/dialog. UMP loads and shows required Google consent forms only if required. It must report canRequestAds() after fresh successful check; that is eligibility, not proof of personalized-ad consent. No stale result or guessed Google consent. An account-derived age is not used. Decline or skip the optional reward; free restart always. Unknown/underage and ads-off values prevent offers. Settings > Age & Ad Privacy offers deliberate age correction, turning optional offers off/on, and for adults an explicit Google choices update/review when required. Correction or privacy review invalidates old grants. Settings does not initialize or request ads. Only consent-approved adult-initiated sample reward can initialize GMA. User can always play offline.
 No initialization prior to those runtime gates. Next-Gen init is performed
 on a worker thread only after the consent gate, using an InitializationConfig
 with RequestConfiguration.PublisherPrivacyPersonalizationState.DISABLED,
@@ -99,22 +66,9 @@ master mute preference (the SDK respects master mute). Native privacy/ad
 pending pauses game audio and restores preferences afterward. No automatic
 Zen sponsored break or daily unlock. Normal gameplay/offline restart remains.
 
-## Validation performed
+## Validation scope
 
-- Original 14 Node tests plus three focused QA tests pass (17/17):
-  existing gameplay, score, settings/audio, offline worker, no fake reward,
-  web/default/unknown gates, duplicate, stale/error/dismissed results,
-  Zen uninterrupted, daily lock; QA native-only privacy call passes no
-  JS age/consent/ID, stale status cannot re-enable controls, static source
-  isolation/Sample-ID/consent checks.
-- Six native JVM JUnit definitions cover earned then dismissed exactly once,
-  pre-show earned not accepted, dismissal without earned, failure/revocation,
-  cancel showing remains busy, cancel loading prevents show. They are **unrun**
-  because this Mac has no Java runtime. Java/Gradle/SDK compilation, merged
-  manifest and actual SDK callbacks still need verification.
-- No SDK dependency downloaded, no SDK initialization, consent update,
-  ad request, user data collection, account creation, GitHub/CI/write to
-  production, publication or USB change. No test ad revenue claim.
+This successor runs the inherited game and voice regressions plus focused first-launch age-choice, optional Game Over CTA, skip/minor/no-offer, explicit privacy correction, no stale/repeated UI checks, native audience choice JVM tests, and unchanged reward lifecycle. Current evidence is recorded in the dated source/CI recovery checkpoint; a passing debug APK is not device acceptance. Previous physical bundled voice has been confirmed; new consent and sample-ad runtime must be checked on an authorized adult's test device. No sample ad click-through, live advertising, production publication, account extraction or paid service included.
 
 ## Next gate: only after separate owner approval, on a suitable isolated build machine
 

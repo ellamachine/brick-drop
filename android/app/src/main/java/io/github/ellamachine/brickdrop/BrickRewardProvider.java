@@ -7,7 +7,8 @@ import com.getcapacitor.PluginCall;
 interface BrickRewardProvider {
     void getStatus(PluginCall call);
     void openPrivacySettings(PluginCall call);
-    default void beginAutomaticPrivacy(PluginCall call) { getStatus(call); }
+    default void chooseAudience(PluginCall call) { getStatus(call); }
+    default void prepareOptionalReward(PluginCall call) { getStatus(call); }
     void requestLife(PluginCall call);
     void cancelAttempt(PluginCall call);
     default void onResume() {}
