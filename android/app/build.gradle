@@ -39,8 +39,8 @@ android {
     buildTypes {
         debug {
             if (brickAdmobQa) {
-                applicationIdSuffix ".admobqavoice5"
-                versionNameSuffix "-admobqavoice5"
+                applicationIdSuffix ".admobqavoice6"
+                versionNameSuffix "-admobqavoice6"
             }
         }
         release {

@@ -29,6 +29,8 @@ class El extends Events {
     };
   }
   appendChild(e){e.parentNode=this;this.children.push(e);return e;}
+  select(){this.selected=true;}
+  removeChild(e){e.remove();return e;}
   remove(){if(this.parentNode)this.parentNode.children=this.parentNode.children.filter(x=>x!==this);this.parentNode=null;}
   set innerHTML(v){this.children=[];this._innerHTML=v;}
   get innerHTML(){return this._innerHTML||'';}
@@ -41,7 +43,7 @@ class El extends Events {
     return {...r,right:r.left+r.width,bottom:r.top+r.height};
   }
 }
-function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null,feedback=null,mode='classic',dailyState=null,level=1,lines=0,goalVersion=undefined,initialScore=0,initialBest=0,online=true,settingsSeed=null,webVoice=null,initialState=null,otherModeStates=null,initialDifficulty='standard',extraStorage=null,randomConstant=null,dateSeed=null}={}) {
+function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null,feedback=null,mode='classic',dailyState=null,level=1,lines=0,goalVersion=undefined,initialScore=0,initialBest=0,online=true,settingsSeed=null,webVoice=null,initialState=null,otherModeStates=null,initialDifficulty='standard',extraStorage=null,randomConstant=null,dateSeed=null,shareMock=null}={}) {
   let ms=0,timerSerial=0;
   const timers=new Map();
   const setTimeoutSim=(fn,delay=0)=>{let id=++timerSerial;timers.set(id,{fn,at:ms+Number(delay),period:0});return id;};
@@ -122,13 +124,14 @@ function fixture({reduced=false,muted=false,filled=0,firstRow7=false,bridge=null
   } else delete AudioCtx.prototype.decodeAudioData;
   let testDate=dateSeed;
   if(dateSeed!==null){sandbox.Date=class extends Date{constructor(...args){super(...(args.length?args:[testDate]));} static now(){return new Date(testDate).getTime();}};}
+  if(shareMock){if(shareMock.share)sandbox.navigator.share=shareMock.share;if(shareMock.clipboard)sandbox.navigator.clipboard={writeText:shareMock.clipboard};if(shareMock.copy)doc.execCommand=shareMock.copy;}
   sandbox.confirm=()=>true;
   if(randomConstant!==null){sandbox.Math=Object.create(Math);sandbox.Math.random=()=>randomConstant;}
   if(bridge||feedback)sandbox.Capacitor={isNativePlatform:()=>true,getPlatform:()=> 'android',Plugins:{BrickRewardAds:bridge,BrickFeedback:feedback}};
   sandbox.window=sandbox;
   const context=vm.createContext(sandbox);
   // Only test-time inspection of state. The production HTML contains no test hook.
-  const entry=scripts[0].replace('  boot();\n})();','  boot();\n  globalThis.gameTest = {state:()=>({score,board,tray,hold,gameMode,classicDifficulty,unlockedLevel,completedLevels,cleanRecordEligible,dailyRunDate,animating,musicBar,musicScheduled,musicTension,voices:musicVoices.size,settings,masterMuted,gameOver,continuesLeft,adInProgress,dailyAttemptsRemaining,level,linesThisLevel,levelGoalVersion,timedSeconds,zenSeconds,campaignComplete,home:homeIsOpen(),hapticsHardware,voiceActive:!!voiceSource,celebration:activeLevelCelebration}), updateMusicGain, applyLevelTheme, scheduleMusicLoop, speak, haptic, handleGameBack, pickShape, newTray, linesRequiredForLevel, getCleanRecord, getWeeklyBest};\n})();');
+  const entry=scripts[0].replace('  boot();\n})();','  boot();\n  globalThis.gameTest = {state:()=>({score,board,tray,hold,gameMode,classicDifficulty,unlockedLevel,completedLevels,cleanRecordEligible,badgeTracking,runBadges,dailyRunDate,animating,musicBar,musicScheduled,musicTension,voices:musicVoices.size,settings,masterMuted,gameOver,continuesLeft,adInProgress,dailyAttemptsRemaining,level,linesThisLevel,levelGoalVersion,timedSeconds,zenSeconds,campaignComplete,home:homeIsOpen(),hapticsHardware,voiceActive:!!voiceSource,celebration:activeLevelCelebration}), updateMusicGain, applyLevelTheme, scheduleMusicLoop, speak, haptic, handleGameBack, pickShape, newTray, linesRequiredForLevel, getCleanRecord, getWeeklyBest, readBadges, getShareText};\n})();');
   assert.notEqual(entry,scripts[0]);
   vm.runInContext(entry,context,{filename:'index.html:inline'});
   scripts.slice(1).forEach((s,i)=>vm.runInContext(s,context,{filename:'index.html:script'+i}));
@@ -264,7 +267,7 @@ test('service worker precaches scoped assets, preserves unrelated caches and onl
   vm.runInContext(fs.readFileSync(path.join(base,'sw.js'),'utf8'),context);
   let promise;
   events.get('install')({waitUntil:p=>promise=p});await promise;
-  assert.ok(cacheName.endsWith('v3.2-challenge'));assert.equal(assets.length,17);assert.ok(assets.includes(scope+'assets/voice-bank.json'));assert.ok(assets.includes(scope+'assets/voice-license.txt')); for(const name of ["snow","jungle","volcano","spring","summer","autumn","desert","cosmos"]) assert.ok(assets.includes(scope+"assets/env-"+name+".jpg"));assert.ok(assets.every(u=>u.startsWith(scope)));assert.ok(assets.includes(scope+'index.html'));
+  assert.ok(cacheName.endsWith('v3.3-badges'));assert.equal(assets.length,17);assert.ok(assets.includes(scope+'assets/voice-bank.json'));assert.ok(assets.includes(scope+'assets/voice-license.txt')); for(const name of ["snow","jungle","volcano","spring","summer","autumn","desert","cosmos"]) assert.ok(assets.includes(scope+"assets/env-"+name+".jpg"));assert.ok(assets.every(u=>u.startsWith(scope)));assert.ok(assets.includes(scope+'index.html'));
   events.get('activate')({waitUntil:p=>promise=p});await promise;
   assert.deepEqual(removed.sort(),['brickdrop-v1','brickdrop-%2Fbrick-drop%2F-v2.3-admob-qa-source','brickdrop-%2Fbrick-drop%2F-v2.4-seasons-feedback'].sort());
   function dispatch(url,mode='cors',method='GET'){let response;events.get('fetch')({request:{url,mode,method},respondWith:p=>response=p});return response;}
@@ -388,7 +391,7 @@ test('QA source isolation: sample IDs only, SDK-free default/release, native age
   assert.ok(gradle.includes("providers.gradleProperty('brickAdmobQa').getOrElse('false') == 'true'"));
   assert.ok(gradle.includes("java.srcDirs = brickAdmobQa ? ['src/admobQa/java'] : ['src/debug/java']"));
   assert.ok(gradle.includes("java.srcDirs = ['src/release/java']"));
-  assert.ok(gradle.includes('applicationIdSuffix ".admobqavoice5"'));
+  assert.ok(gradle.includes('applicationIdSuffix ".admobqavoice6"'));
   assert.ok(gradle.includes("debugImplementation 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0'"));
   assert.ok(gradle.includes("debugImplementation 'com.google.android.ump:user-messaging-platform:4.0.0'"));
   assert.ok(!current.includes('com.google.android.gms.ads.APPLICATION_ID'));
@@ -949,4 +952,71 @@ test('real consecutive line clears show exact earned combo bonus, not fabricated
  assert.equal(f.game.state().score,11);assert.equal(f.els.get('comboBadge').textContent,'1 LINE · +10');
  f.pointer(f.slots[1],320,218);f.events.emit('pointerup',{pointerId:1,clientX:320,clientY:218});f.advance(20);
  assert.equal(f.game.state().score,32);assert.equal(f.els.get('comboBadge').textContent,'COMBO ×2 · +20');assert.equal(f.game.getCleanRecord(),32);
+});
+
+function badgeFixtureState({score=0,lines=0,level=1,continuesLeft=5,tracked=true,clean=true,board=null,runBadges={}}={}){
+ if(!board){board=Array.from({length:8},()=>Array(8).fill(null));board[0].fill('wood',0,7);}
+ const one={w:1,h:1,cells:[[0,0]],material:'wood'};
+ return {board,tray:[one,one,one],hold:null,score,combo:0,continuesLeft,level,linesThisLevel:lines,levelGoalVersion:2,cleanRecordEligible:clean,badgeTracking:tracked,runBadges};
+}
+function placeFirst(f,x=320,y=178){f.click(f.els.get('splashScreen'));f.advance(700);f.pointer(f.slots[0],x,y);f.events.emit('pointerup',{pointerId:1,clientX:x,clientY:y});f.advance(360);}
+test('real first and 500-point badges earned from logical placement, durable state first, no duplicate on cold replay and profile isolation',()=>{
+ const f=fixture({initialState:badgeFixtureState({score:489}),dateSeed:'2026-12-30T12:00:00',reduced:true});
+ placeFirst(f);assert.equal(f.game.state().score,500);
+ const earned=JSON.parse(f.ls.getItem('brickdrop.badges.classic'));assert.deepEqual(earned,{'first-line':'2026-12-30','score-500':'2026-12-30'});
+ assert.deepEqual(JSON.parse(f.ls.getItem('brickdrop.state.classic')).runBadges,earned);
+ assert.match(f.els.get('badgeToast').textContent,/2 new badges/);
+ f.click(f.els.get('modesBtn'));f.click(f.els.get('recordsBtn'));assert.equal(f.els.get('recordsCount').textContent,'2/10');assert.equal(f.els.get('badgeGrid').children.filter(e=>e.classList.contains('earned')).length,2);
+ assert.equal(f.game.handleGameBack(),true);assert.equal(f.els.get('recordsOverlay').classList.contains('show'),false);assert.equal(f.game.state().home,true);
+ f.click(f.els.get('difficultyExpert'));assert.deepEqual(JSON.parse(JSON.stringify(f.game.readBadges())),{});
+ f.click(f.els.get('modesBtn'));f.click(f.els.get('difficultyStandard'));assert.deepEqual(JSON.parse(JSON.stringify(f.game.readBadges())),earned);
+ const saved=JSON.parse(f.ls.getItem('brickdrop.state.classic'));
+ for(const prior of [undefined,JSON.stringify(earned)]){
+  const cold=fixture({initialState:saved,dateSeed:'2026-12-31T12:00:00',extraStorage:prior?{'brickdrop.badges.classic':prior}:null});
+  assert.deepEqual(JSON.parse(cold.ls.getItem('brickdrop.badges.classic')),earned);
+  assert.equal(cold.els.get('badgeToast').classList.contains('show'),false);
+  cold.click(cold.els.get('modesBtn'));assert.deepEqual(JSON.parse(cold.ls.getItem('brickdrop.badges.classic')),earned);
+ }
+});
+test('actual double line and consecutive combo badges reflect only player clears',()=>{
+ const cross=Array.from({length:8},()=>Array(8).fill(null));for(let i=1;i<8;i++){cross[0][i]='wood';cross[i][0]='wood';}
+ const f=fixture({initialState:badgeFixtureState({board:cross}),reduced:true});placeFirst(f,40,178);
+ assert.equal(f.game.state().score,21);assert.ok(f.game.readBadges()['first-line']);assert.ok(f.game.readBadges()['double-line']);assert.equal(f.game.readBadges()['triple-line'],undefined);
+ const rows=Array.from({length:8},()=>Array(8).fill(null));rows[0].fill('wood',0,7);rows[1].fill('wood',0,7);
+ const c=fixture({initialState:badgeFixtureState({board:rows}),reduced:true});placeFirst(c);c.pointer(c.slots[1],320,218);c.events.emit('pointerup',{pointerId:1,clientX:320,clientY:218});c.advance(30);
+ assert.equal(c.game.state().score,32);assert.ok(c.game.readBadges()['chain-two']);assert.equal(c.game.readBadges()['chain-three'],undefined);
+});
+test('legacy and previously assisted runs cannot invent badges; Zen automatic clears earn nothing',()=>{
+ for(const seed of [badgeFixtureState({score:489,tracked:false}),badgeFixtureState({score:489,continuesLeft:4}),badgeFixtureState({score:489,clean:false})]){
+  const f=fixture({initialState:seed,reduced:true});placeFirst(f);assert.equal(f.game.state().score,500);assert.equal(f.ls.getItem('brickdrop.badges.classic'),null);
+ }
+ const full=Array.from({length:8},()=>Array(8).fill('wood'));
+ const zen=fixture({mode:'zen',initialState:badgeFixtureState({board:full}),reduced:true});zen.advance(500);
+ assert.ok(zen.game.state().board.some(row=>row.some(x=>x===null)));assert.equal(zen.ls.getItem('brickdrop.badges.zen'),null);
+});
+test('actual level 5 completion earns campaign badge once; old campaign state cannot backfill medals',()=>{
+ for(const tracked of [true,false]){
+  const f=fixture({initialState:badgeFixtureState({level:5,lines:7,tracked}),reduced:true});placeFirst(f);
+  assert.equal(f.game.state().level,6);assert.equal(!!f.game.readBadges()['level-5'],tracked);assert.equal(f.game.readBadges()['level-10'],undefined);
+ }
+});
+test('share exact difficulty, score, honest assistance and local date; only trusted completed result, no URL or automatic fallback on cancel',async()=>{
+ const requests=[],copies=[],full=Array.from({length:8},()=>Array(8).fill('wood'));
+ for(const [tracked,clean,left,word] of [[true,true,5,'Unassisted run'],[true,true,4,'Continued run'],[false,false,5,'Assistance status unknown']]){
+  const f=fixture({initialDifficulty:'expert',initialState:badgeFixtureState({board:full,score:321,tracked,clean,continuesLeft:left}),dateSeed:'2026-12-30T12:00:00',shareMock:{share:x=>{requests.push(x);return Promise.reject(Error('cancelled'))},clipboard:x=>{copies.push(x);return Promise.resolve()}}});
+  f.els.get('shareBtn').emit('click',{isTrusted:false});assert.equal(requests.length,0);
+  f.click(f.els.get('shareBtn'));await settleReward();assert.equal(requests.length,1);
+  assert.match(requests[0].text,/Classic · Expert · level 1/);assert.match(requests[0].text,/Score: 321/);assert.ok(requests[0].text.includes(word));
+  assert.match(requests[0].text,/Shared 2026-12-30/);assert.match(requests[0].text,/not a verified leaderboard/);
+  assert.equal(requests[0].url,undefined);assert.doesNotMatch(requests[0].text,/https?:/);assert.equal(copies.length,0);requests.length=0;
+ }
+ const active=fixture({shareMock:{share:x=>{requests.push(x);return Promise.resolve()}}});active.click(active.els.get('shareBtn'));assert.equal(requests.length,0);
+});
+test('Daily result shares original challenge date after midnight; clipboard fallback reports actual outcome only',async()=>{
+ const full=Array.from({length:8},()=>Array(8).fill('wood'));const copied=[];
+ const f=fixture({mode:'daily',initialState:badgeFixtureState({board:full,score:321}),dateSeed:'2026-12-29T23:59:59',dailyState:{attempts:1,date:'2026-12-29',todayBest:0,history:[]},shareMock:{clipboard:x=>{copied.push(x);return Promise.resolve()}}});
+ f.setDate('2026-12-30T00:00:01');f.click(f.els.get('shareBtn'));await settleReward();assert.equal(copied.length,1);assert.match(copied[0],/Daily Challenge · 2026-12-29/);assert.match(copied[0],/Shared 2026-12-30/);assert.doesNotMatch(copied[0],/https?:/);
+ const fail=fixture({initialState:badgeFixtureState({board:full,score:321}),shareMock:{clipboard:()=>Promise.reject(Error('denied')),copy:()=>false}});
+ fail.click(fail.els.get('shareBtn'));await settleReward();assert.ok(fail.doc.body.children.some(e=>e.id==='shareToast'&&e.textContent==='Copy unavailable on this device'));
+ const ok=fixture({initialState:badgeFixtureState({board:full,score:321}),shareMock:{copy:()=>true}});ok.click(ok.els.get('shareBtn'));assert.ok(ok.doc.body.children.some(e=>e.id==='shareToast'&&e.textContent==='Copied to clipboard!'));
 });

@@ -1076,6 +1076,30 @@
   .challenge-record span small{display:block;color:#b9e4f2;font-size:9px;margin-top:2px;}
   .challenge-record>small{grid-column:1/-1;font-size:10px;line-height:1.3;}
   .challenge-record strong{font-size:22px;color:#ffe3a0;font-weight:900;}
+  button.challenge-record{width:100%;font-family:inherit;cursor:pointer;min-height:58px;box-sizing:border-box;}
+  .challenge-record .record-link{grid-column:1/-1;color:#b9efff;font-size:10px;letter-spacing:.08em;font-weight:900;border-top:1px solid #47657f;padding-top:5px;margin-top:1px;}
+  .challenge-record .record-link span{display:inline;color:#ffe3a0;}
+  .records-overlay{z-index:112;}
+  .records-card{max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain;}
+  .records-top{display:flex;align-items:center;justify-content:space-between;gap:6px;}
+  .records-close-top{min-width:66px;min-height:44px;padding:6px 9px;border:2px solid #10253e;border-radius:10px;background:#b9efff;color:#10253e;font:inherit;font-size:11px;font-weight:900;cursor:pointer;}
+  .records-total{padding:9px 10px;border:1px solid #537e97;border-radius:12px;background:#122b40;color:#d8e9f5;font-size:10px;text-align:center;letter-spacing:.08em;font-weight:800;}
+  .records-total strong{font-size:22px;color:#b9efff;letter-spacing:0;}
+  .records-note{color:#ccdeeb;font-size:11px;line-height:1.4;margin:8px 0;}
+  .badge-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;}
+  .badge-tile{min-width:0;border:1px solid #5f7a91;background:#102439;color:#d8e6f2;padding:10px 7px;border-radius:13px;display:flex;flex-direction:column;gap:4px;align-items:center;text-align:center;}
+  .badge-tile.earned{background:linear-gradient(155deg,#294858,#183347);border-color:#f5d794;color:#fff3cb;}
+  .badge-symbol{display:grid;place-items:center;border-radius:50%;width:34px;height:34px;background:#243d53;color:#d3e5f4;font-size:17px;border:1px solid #7194a8;}
+  .badge-tile.earned .badge-symbol{background:#ffe3a0;border-color:#fff3cb;color:#10253e;}
+  .badge-tile strong{font-size:11px;font-weight:900;}
+  .badge-tile small{font-size:10px;line-height:1.25;color:#c7ddeb;}
+  .badge-status{font-size:10px;font-weight:800;letter-spacing:.04em;}
+  .badge-tile.earned .badge-status{color:#ffe3a0;}
+  .badge-date{font-size:10px;white-space:nowrap;font-variant-numeric:tabular-nums;}
+  .badge-toast{position:fixed;z-index:55;left:50%;bottom:calc(116px + env(safe-area-inset-bottom));max-width:min(80vw,300px);transform:translate(-50%,8px);opacity:0;pointer-events:none;background:#122b40;color:#ffe3a0;border:1px solid #ffe3a0;border-radius:13px;padding:9px 14px;font-size:11px;font-weight:900;box-shadow:0 4px 18px rgba(0,0,0,.42);text-align:center;transition:opacity .16s,transform .16s;}
+  .badge-toast.show{opacity:1;transform:translate(-50%,0);}
+  @media(prefers-reduced-motion:reduce){.badge-toast{transition:none;}}
+
   .level-pill-2{isolation:isolate;overflow:hidden;background:#12283a;border:1px solid #81b7d1;color:#fff0bc;text-shadow:0 1px 2px #0b2032;}
   .level-pill-2::before{content:"";position:absolute;z-index:-1;inset:0 auto 0 0;width:var(--level-fill,0%);background:#245d71;border-right:2px solid #a4f0e2;transition:width .22s ease;}
   .combo-badge{background:#ffdf98;color:#10253e;border:1px solid #fff1c4;box-shadow:0 0 14px rgba(255,214,130,.25);font-size:11px;left:auto;right:6px;padding:5px 9px;transform:translateY(-10px) scale(.92);letter-spacing:.03em;}
@@ -1207,7 +1231,7 @@
       <button type="button" id="difficultyExpert" class="difficulty-choice" aria-pressed="false"><strong>EXPERT</strong><span>Larger blocks</span></button>
     </div>
     <p class="difficulty-help" id="difficultyHelp">Relaxed: shorter goals, smaller blocks. Expert: longer goals, bigger blocks. Separate saved games and bests.</p>
-    <div class="challenge-record"><span>UNASSISTED BEST <small id="recordProfile">STANDARD</small></span><strong id="cleanBest">0</strong><small>New runs only, before extra lives. Your old BEST stays separate. Stored on this device.</small></div>
+    <button type="button" class="challenge-record" id="recordsBtn" aria-haspopup="dialog" aria-label="Open local records and badges"><span>UNASSISTED BEST <small id="recordProfile">STANDARD</small></span><strong id="cleanBest">0</strong><small>New runs only, before extra lives. Your old BEST stays separate.</small><span class="record-link">VIEW BADGES <span id="homeBadgeCount">0</span> &#8250;</span></button>
     <button type="button" class="mode-option" data-mode="zen">
       <span class="mode-icon">&#129496;</span>
       <span class="mode-info">
@@ -1232,6 +1256,19 @@
     <button type="button" class="btn btn-home" id="homeSettingsBtn">SETTINGS</button>
   </div>
 </div>
+
+<div class="overlay settings-overlay records-overlay" id="recordsOverlay" role="dialog" aria-modal="true" aria-hidden="true" inert aria-labelledby="recordsTitle">
+  <section class="settings-card records-card">
+    <div class="records-top"><span class="home-kicker">PERSONAL RECORDS</span><button type="button" class="records-close-top" id="closeRecordsTopBtn" aria-label="Back to Home">&#8592; HOME</button></div>
+    <h2 class="settings-title home-heading" id="recordsTitle">BADGES</h2>
+    <p class="home-saved" id="recordsProfile">Classic · Standard</p>
+    <div class="records-total"><strong id="recordsCount">0/0</strong><span> EARNED ON THIS DEVICE</span></div>
+    <p class="records-note">Badges start with new runs in this edition. Earn them by placing and clearing blocks, without extra lives. No prizes, rankings or online verification.</p>
+    <div class="badge-grid" id="badgeGrid"></div>
+    <button type="button" class="btn btn-home" id="closeRecordsBtn">BACK TO HOME</button>
+  </section>
+</div>
+<div class="badge-toast" id="badgeToast" role="status" aria-live="polite"></div>
 
 <div class="overlay levels-overlay" id="levelsOverlay">
   <div class="levels-card">
@@ -1391,6 +1428,9 @@
   var hold = null;
   var score = 0;
   var cleanRecordEligible = false; // migrated saves have no verified new-rule record history
+  var badgeTracking = false;
+  var runBadges = {};
+  var badgeToastTimer = null;
   function normalizeDifficulty(value) { return value === 'relaxed' || value === 'expert' ? value : 'standard'; }
   function profileKey(mode, difficulty) {
     mode = mode || gameMode;
@@ -1398,6 +1438,67 @@
     return mode === 'classic' && difficulty !== 'standard' ? 'classic.' + difficulty : mode;
   }
   function bestKeyFor(mode) { return 'brickdrop.best.' + profileKey(mode); }
+  var BADGE_DEFS = [
+    {id:'first-line', symbol:'I', title:'First clear', description:'Clear a full line yourself.'},
+    {id:'double-line', symbol:'II', title:'Double clear', description:'Clear 2+ lines in one placement.'},
+    {id:'triple-line', symbol:'III', title:'Triple clear', description:'Clear 3+ lines in one placement.'},
+    {id:'chain-two', symbol:'×2', title:'Combo maker', description:'Earn a ×2 clear combo.'},
+    {id:'chain-three', symbol:'×3', title:'Combo master', description:'Earn a ×3 clear combo.'},
+    {id:'score-500', symbol:'500', title:'500 points', description:'Reach 500 points in one run.'},
+    {id:'score-1000', symbol:'1K', title:'1000 points', description:'Reach 1000 points in one run.'},
+    {id:'level-5', symbol:'5', title:'Level explorer', description:'Complete level 5.', campaign:true},
+    {id:'level-10', symbol:'10', title:'Level master', description:'Complete level 10.', campaign:true},
+    {id:'level-20', symbol:'20', title:'Campaign complete', description:'Complete level 20.', campaign:true}
+  ];
+  function badgesForMode(mode) {
+    mode=mode||gameMode;
+    return BADGE_DEFS.filter(function(b){return !b.campaign || mode==='classic' || mode==='daily';});
+  }
+  function normalizeBadges(raw) {
+    var result={};
+    if (!raw || typeof raw!=='object' || Array.isArray(raw)) return result;
+    badgesForMode().forEach(function(b) {
+      if (Object.prototype.hasOwnProperty.call(raw,b.id) && typeof raw[b.id]==='string' && /^\d{4}-\d{2}-\d{2}$/.test(raw[b.id])) result[b.id]=raw[b.id];
+    });
+    return result;
+  }
+  function badgeStorageKey() { return 'brickdrop.badges.' + profileKey(); }
+  function readBadges() {
+    try { return normalizeBadges(JSON.parse(localStorage.getItem(badgeStorageKey()) || '{}')); } catch(e) { return {}; }
+  }
+  function markBadge(id) {
+    if (!badgeTracking || !cleanRecordEligible || continuesLeft!==5 || (gameMode==='daily' && dailyRunDate!==todayStr())) return;
+    if (!badgesForMode().some(function(b){return b.id===id;}) || runBadges[id]) return;
+    runBadges[id]=todayStr();
+  }
+  function markMoveBadges(cleared) {
+    // Only called by the genuine player placement path, never automatic removals or ad continuation.
+    if (cleared>=1) markBadge('first-line');
+    if (cleared>=2) markBadge('double-line');
+    if (cleared>=3) markBadge('triple-line');
+    if (cleared>0 && combo>=2) markBadge('chain-two');
+    if (cleared>0 && combo>=3) markBadge('chain-three');
+    if (score>=500) markBadge('score-500');
+    if (score>=1000) markBadge('score-1000');
+  }
+  function dismissBadgeToast() {
+    if (badgeToastTimer!==null) {clearTimeout(badgeToastTimer); badgeToastTimer=null;}
+    var el=document.getElementById('badgeToast');
+    if (el) el.classList.remove('show');
+  }
+  function mergeRunBadges(silent) {
+    // Merge only after board state was durably saved, or quietly replay that saved evidence on reload.
+    // The map is a set: each badge is awarded at most once per profile, even after an interrupted save.
+    if (!badgeTracking || !cleanRecordEligible) return;
+    var earned=readBadges(), newly=[];
+    badgesForMode().forEach(function(b){if(runBadges[b.id]&&!earned[b.id]){earned[b.id]=runBadges[b.id]; newly.push(b);}});
+    if (!newly.length) return;
+    try { localStorage.setItem(badgeStorageKey(),JSON.stringify(earned)); } catch(e) { return; }
+    if (!silent && !homeIsOpen()) {
+      var el=document.getElementById('badgeToast');
+      if(el){dismissBadgeToast();el.textContent='BADGE EARNED: '+(newly.length===1?newly[0].title:newly.length+' new badges');el.classList.add('show');badgeToastTimer=setTimeout(dismissBadgeToast,1600);}
+    }
+  }
   function cleanRecordKey(mode, difficulty) { return 'brickdrop.cleanbest.' + profileKey(mode, difficulty); }
   function getCleanRecord(mode, difficulty) {
     try { return Math.max(0, parseInt(localStorage.getItem(cleanRecordKey(mode, difficulty)), 10) || 0); } catch(e) { return 0; }
@@ -2315,13 +2416,14 @@
       if (gameMode === 'daily' && dailyRunDate !== todayStr()) return;
       updateCleanRecord();
       localStorage.setItem('brickdrop.state.' + profileKey(), JSON.stringify({
-        board: board, tray: tray, hold: hold, score: score, combo: combo, cleanRecordEligible: cleanRecordEligible === true,
+        board: board, tray: tray, hold: hold, score: score, combo: combo, cleanRecordEligible: cleanRecordEligible === true, badgeTracking: badgeTracking === true, runBadges: runBadges,
         continuesLeft: continuesLeft, level: level, linesThisLevel: linesThisLevel, levelGoalVersion: levelGoalVersion,
         dailyRngState: (gameMode === 'daily' ? dailyRngState : undefined),
         timedRemaining: (gameMode === 'timed' ? timedSeconds : undefined),
         zenElapsed: (gameMode === 'zen' ? zenSeconds : undefined),
         campaignFinished: (campaignComplete ? true : undefined)
       }));
+      mergeRunBadges(false);
     } catch (e) {}
   }
   function loadState() {
@@ -2336,6 +2438,8 @@
       hold = s.hold || null;
       score = s.score || 0;
       cleanRecordEligible = s.cleanRecordEligible === true;
+      badgeTracking = cleanRecordEligible && s.badgeTracking === true;
+      runBadges = badgeTracking ? normalizeBadges(s.runBadges) : {};
       combo = s.combo || 0;
       continuesLeft = (s.continuesLeft !== undefined) ? s.continuesLeft : 5;
       level = (s.level !== undefined) ? s.level : 1;
@@ -2347,6 +2451,7 @@
       if (gameMode === 'daily' && s.dailyRngState !== undefined) {
         dailyRngState = s.dailyRngState;
       }
+      mergeRunBadges(true);
       return true;
     } catch (e) { return false; }
   }
@@ -2754,6 +2859,7 @@
       comboBadge.textContent = (combo >= 2 ? 'COMBO \u00d7' + combo : cleared + (cleared === 1 ? ' LINE' : ' LINES')) + ' \u00b7 +' + gain;
       comboBadge.classList.add('show');
 
+      markMoveBadges(cleared);
       animating = true;
       animateClear(lines, idxArr, function () {
         animating = false;
@@ -2763,6 +2869,7 @@
     } else {
       combo = 0;
       comboBadge.classList.remove('show');
+      markMoveBadges(0);
       finishTurn();
     }
 
@@ -2992,6 +3099,7 @@
     linesThisLevel = 0;
     score = 0;
     cleanRecordEligible = true;
+    badgeTracking = true; runBadges = {}; dismissBadgeToast();
     combo = 0;
     gameOver = false;
     animating = false;
@@ -3176,6 +3284,7 @@
     var clearedLevel = level, modeAtClear = gameMode;
     var wasNewProgress = (clearedLevel >= unlockedLevel);
     completedLevels[clearedLevel] = true;
+    if (clearedLevel===5 || clearedLevel===10 || clearedLevel===20) markBadge('level-'+clearedLevel);
     if (wasNewProgress && clearedLevel < LEVEL_DEFS.length) unlockedLevel = clearedLevel + 1;
     saveLevelProgress();
     sfx.excellent(3); haptic([30, 50, 30, 50, 100]);
@@ -3317,6 +3426,7 @@
     board = Array.from({ length: N }, function () { return new Array(N).fill(null); });
     score = 0;
     cleanRecordEligible = true;
+    badgeTracking = true; runBadges = {}; dismissBadgeToast();
     combo = 0;
     gameOver = false;
     animating = false;
@@ -3489,6 +3599,10 @@
     var profile = document.getElementById('recordProfile'), clean = document.getElementById('cleanBest');
     if (profile) profile.textContent = gameMode === 'classic' ? classicDifficulty.toUpperCase() : gameMode.toUpperCase();
     if (clean) clean.textContent = String(getCleanRecord());
+    var count = document.getElementById('homeBadgeCount');
+    var total=Object.keys(readBadges()).length, available=badgesForMode().length;
+    if(count) count.textContent=total+'/'+available;
+    var recordsBtn=document.getElementById('recordsBtn');if(recordsBtn)recordsBtn.setAttribute('aria-label','Open local records and badges, '+total+' of '+available+' earned, unassisted best '+getCleanRecord());
   }
 
   function selectMode(mode, difficulty) {
@@ -3544,6 +3658,7 @@
     hold = null;
     score = 0;
     cleanRecordEligible = true;
+    badgeTracking = true; runBadges = {}; dismissBadgeToast();
     combo = 0;
     gameOver = false; campaignComplete = false;
     animating = false;
@@ -3553,6 +3668,7 @@
     // 7. Load the NEW mode's saved state (Option A — save/restore)
     if (loadState() === false) {
       cleanRecordEligible = true;
+      badgeTracking = true; runBadges = {};
       if (gameMode === 'daily') {
         dailyRngState = todaySeed();
         level = 1;
@@ -3598,7 +3714,7 @@
   function openHome() {
     cancelRewardAttempt();
     if (drag) onPointerUp({type:'pointercancel',pointerId:drag.pointerId});
-    dismissLevelCelebration();
+    dismissLevelCelebration(); dismissBadgeToast();
     if (activeCallout) { activeCallout.remove(); activeCallout=null; }
     saveState();
     updateModeSelection(); updateDailyCard();
@@ -3620,6 +3736,8 @@
     if (typeof modesBtn.focus==='function') modesBtn.focus({preventScroll:true});
   }
   function handleGameBack() {
+    var records=document.getElementById('recordsOverlay');
+    if (records.classList.contains('show')) { closeRecords(); return true; }
     if (settingsOverlay.classList.contains('show')) { settingsOverlay.classList.remove('show'); return true; }
     var levels=document.getElementById('levelsOverlay');
     if (levels.classList.contains('show')) { levels.classList.remove('show'); return true; }
@@ -3633,6 +3751,41 @@
   document.getElementById('gameOverHomeBtn').addEventListener('click', openHome);
   closeModesBtn.addEventListener('click', resumeGame);
   document.getElementById('homeSettingsBtn').addEventListener('click', openSettingsPanel);
+  function recordsProfileLabel() {
+    return gameMode==='classic'?'Classic · '+classicDifficulty[0].toUpperCase()+classicDifficulty.slice(1):gameMode[0].toUpperCase()+gameMode.slice(1);
+  }
+  function openRecords() {
+    if(!homeIsOpen()) return;
+    var badges=readBadges(), defs=badgesForMode(), grid=document.getElementById('badgeGrid');
+    document.getElementById('recordsProfile').textContent=recordsProfileLabel();
+    document.getElementById('recordsCount').textContent=Object.keys(badges).length+'/'+defs.length;
+    grid.innerHTML='';
+    defs.forEach(function(b) {
+      var tile=document.createElement('div');tile.className='badge-tile'+(badges[b.id]?' earned':'');tile.setAttribute('data-badge',b.id);
+      var symbol=document.createElement('span');symbol.className='badge-symbol';symbol.setAttribute('aria-hidden','true');symbol.textContent=b.symbol;
+      var name=document.createElement('strong');name.textContent=b.title;
+      var desc=document.createElement('small');desc.textContent=b.description;
+      var status=document.createElement('small');status.className='badge-status';status.textContent=badges[b.id]?'EARNED':'NOT YET EARNED';
+      tile.appendChild(symbol);tile.appendChild(name);tile.appendChild(desc);tile.appendChild(status);
+      if(badges[b.id]){var date=document.createElement('small');date.className='badge-date';date.textContent=badges[b.id];tile.appendChild(date);}
+      grid.appendChild(tile);
+    });
+    var records=document.getElementById('recordsOverlay');records.inert=false;records.setAttribute('aria-hidden','false');modesOverlay.inert=true;records.classList.add('show');
+    var close=document.getElementById('closeRecordsTopBtn');if(typeof close.focus==='function')close.focus({preventScroll:true});
+  }
+  function closeRecords() {
+    var records=document.getElementById('recordsOverlay');records.classList.remove('show');records.inert=true;records.setAttribute('aria-hidden','true');modesOverlay.inert=false;
+    updateChallengeMenu();var btn=document.getElementById('recordsBtn');if(typeof btn.focus==='function')btn.focus({preventScroll:true});
+  }
+  document.getElementById('recordsBtn').addEventListener('click',openRecords);
+  document.getElementById('closeRecordsBtn').addEventListener('click',closeRecords);
+  document.getElementById('closeRecordsTopBtn').addEventListener('click',closeRecords);
+  document.getElementById('recordsOverlay').addEventListener('click',function(e){if(e.target===document.getElementById('recordsOverlay'))closeRecords();});
+  document.getElementById('recordsOverlay').addEventListener('keydown',function(e){
+    if(e.key!=='Tab')return;
+    var top=document.getElementById('closeRecordsTopBtn'),bottom=document.getElementById('closeRecordsBtn');
+    if((e.shiftKey&&document.activeElement===top)||(!e.shiftKey&&document.activeElement===bottom)){e.preventDefault();(e.shiftKey?bottom:top).focus();}
+  });
   modesOverlay.addEventListener('click', function (e) { if (e.target === modesOverlay) resumeGame(); });
   modeOptions.forEach(function (el) {
     el.addEventListener('click', function () {
@@ -4000,12 +4153,15 @@
 
   function getShareText() {
     var modeLabel;
-    if (gameMode === 'classic') modeLabel = 'Level ' + level;
+    if (gameMode === 'classic') modeLabel = recordsProfileLabel() + ' · level ' + level;
     else if (gameMode === 'zen') modeLabel = 'Zen mode';
     else if (gameMode === 'timed') modeLabel = '60-second sprint';
-    else if (gameMode === 'daily') modeLabel = "today's Daily Challenge";
+    else if (gameMode === 'daily') modeLabel = 'Daily Challenge · ' + dailyRunDate + ' (local date)';
     else modeLabel = gameMode;
-    return 'I scored ' + score + ' in ' + modeLabel + ' of Brick Drop! Can you beat that?';
+    var assistance = continuesLeft < 5 ? 'Continued run (extra life used)' :
+      cleanRecordEligible && continuesLeft===5 ? 'Unassisted run (no extra life used)' : 'Assistance status unknown (older save)';
+    return 'Brick Drop — ' + modeLabel + '\nScore: ' + score + '\n' + assistance +
+      '\nShared ' + todayStr() + ' (local device date). Personal result, not a verified leaderboard.';
   }
 
   function showShareToast(msg) {
@@ -4021,45 +4177,38 @@
     setTimeout(function () { t.classList.remove('show'); }, 2200);
   }
 
-  function shareScore() {
+  function shareScore(event) {
+    if (!event || event.isTrusted!==true || (!gameOver && !campaignComplete)) return;
     if (sfx && sfx.place) sfx.place();
     haptic(15);
     var text = getShareText();
-    var url = 'https://ellamachine.github.io/brick-drop/';
-    if (navigator.share) {
-      navigator.share({
-        title: 'Brick Drop',
-        text: text,
-        url: url
-      }).catch(function () {});
+    if (typeof navigator.share==='function') {
+      try { Promise.resolve(navigator.share({title:'Brick Drop',text:text})).catch(function(){/* Dismissal never sends or copies automatically. */}); } catch(e) {}
       return;
     }
-    var fullText = text + ' ' + url;
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(fullText).then(function () {
-        showShareToast('Copied to clipboard!');
-      }).catch(function () {
-        fallbackCopy(fullText);
-      });
-    } else {
-      fallbackCopy(fullText);
-    }
+      try {
+        Promise.resolve(navigator.clipboard.writeText(text)).then(function () {
+          showShareToast('Copied to clipboard!');
+        }).catch(function () { fallbackCopy(text); });
+      } catch(e) { fallbackCopy(text); }
+    } else { fallbackCopy(text); }
   }
 
   function fallbackCopy(text) {
+    var ta = null;
     try {
-      var ta = document.createElement('textarea');
+      ta = document.createElement('textarea');
       ta.value = text;
       ta.style.position = 'fixed';
       ta.style.opacity = '0';
       document.body.appendChild(ta);
       ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-      showShareToast('Copied to clipboard!');
+      var copied = document.execCommand('copy') === true;
+      showShareToast(copied ? 'Copied to clipboard!' : 'Copy unavailable on this device');
     } catch (e) {
       showShareToast('Sharing not available');
-    }
+    } finally { if(ta && ta.parentNode) ta.parentNode.removeChild(ta); }
   }
 
   document.getElementById('shareBtn').addEventListener('click', shareScore);
@@ -4261,6 +4410,7 @@
     layout();
     if (loadState() === false) {
       cleanRecordEligible = true;
+      badgeTracking = true; runBadges = {};
       if (gameMode === 'daily') {
         dailyRngState = todaySeed();
       }
