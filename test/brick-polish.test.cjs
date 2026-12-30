@@ -1027,7 +1027,7 @@ test('native system bars choose visible light glyphs on opaque navy and one inse
  const main=fs.readFileSync(path.join(base,'android/app/src/main/java/io/github/ellamachine/brickdrop/MainActivity.java'),'utf8');
  const policy=fs.readFileSync(path.join(base,'android/app/src/main/java/io/github/ellamachine/brickdrop/SystemBarPolicy.java'),'utf8');
  const theme=fs.readFileSync(path.join(base,'android/app/src/main/res/values/styles.xml'),'utf8');
- assert.match(main,/WindowCompat.enableEdgeToEdge/);assert.match(main,/Type.systemBars\(\)\s*\| WindowInsetsCompat.Type.displayCutout\(\)/);
+ assert.match(main,/EdgeToEdge.enable\(this,/);assert.equal((main.match(/SystemBarStyle.dark\(SystemBarPolicy.BACKGROUND_ARGB\)/g)||[]).length,2);assert.match(main,/Type.systemBars\(\)\s*\| WindowInsetsCompat.Type.displayCutout\(\)/);
  assert.match(main,/ViewCompat.setOnApplyWindowInsetsListener/);assert.match(main,/setInsets\(barTypes, Insets.NONE\)/);assert.doesNotMatch(main,/WindowInsetsCompat.CONSUMED|controller.hide\(|IMMERSIVE|setSystemUiVisibility/);
  assert.match(main,/controller.show\(WindowInsetsCompat.Type.systemBars\(\)\)/);
  assert.match(main,/setAppearanceLightStatusBars\(SystemBarPolicy.USE_DARK_GLYPHS\)/);assert.match(main,/setAppearanceLightNavigationBars\(SystemBarPolicy.USE_DARK_GLYPHS\)/);

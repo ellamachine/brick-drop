@@ -10,6 +10,8 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.activity.EdgeToEdge;
+import androidx.activity.SystemBarStyle;
 import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
@@ -54,7 +56,10 @@ public class MainActivity extends BridgeActivity {
      */
     private void configureSystemBars() {
         final Window window = getWindow();
-        WindowCompat.enableEdgeToEdge(window);
+        // Use the Activity 1.8+ API present in the project's resolved dependencies.
+        EdgeToEdge.enable(this,
+            SystemBarStyle.dark(SystemBarPolicy.BACKGROUND_ARGB),
+            SystemBarStyle.dark(SystemBarPolicy.BACKGROUND_ARGB));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             // We draw opaque contrast protection ourselves; avoid Android tinting the
             // three-button navigation band on top of our dark background.
