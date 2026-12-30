@@ -1,5 +1,12 @@
 {
   "appId": "io.github.ellamachine.brickdrop",
   "appName": "Brick Drop",
-  "webDir": "www"
+  "webDir": "www",
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK",
+      "hidden": false,
+      "insetsHandling": "disable"
+    }
+  }
 }

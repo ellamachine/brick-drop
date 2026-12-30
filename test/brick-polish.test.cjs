@@ -391,7 +391,7 @@ test('QA source isolation: sample IDs only, SDK-free default/release, native age
   assert.ok(gradle.includes("providers.gradleProperty('brickAdmobQa').getOrElse('false') == 'true'"));
   assert.ok(gradle.includes("java.srcDirs = brickAdmobQa ? ['src/admobQa/java'] : ['src/debug/java']"));
   assert.ok(gradle.includes("java.srcDirs = ['src/release/java']"));
-  assert.ok(gradle.includes('applicationIdSuffix ".admobqavoice6"'));
+  assert.ok(gradle.includes('applicationIdSuffix ".admobqavoice7"'));
   assert.ok(gradle.includes("debugImplementation 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0'"));
   assert.ok(gradle.includes("debugImplementation 'com.google.android.ump:user-messaging-platform:4.0.0'"));
   assert.ok(!current.includes('com.google.android.gms.ads.APPLICATION_ID'));
@@ -1019,4 +1019,20 @@ test('Daily result shares original challenge date after midnight; clipboard fall
  const fail=fixture({initialState:badgeFixtureState({board:full,score:321}),shareMock:{clipboard:()=>Promise.reject(Error('denied')),copy:()=>false}});
  fail.click(fail.els.get('shareBtn'));await settleReward();assert.ok(fail.doc.body.children.some(e=>e.id==='shareToast'&&e.textContent==='Copy unavailable on this device'));
  const ok=fixture({initialState:badgeFixtureState({board:full,score:321}),shareMock:{copy:()=>true}});ok.click(ok.els.get('shareBtn'));assert.ok(ok.doc.body.children.some(e=>e.id==='shareToast'&&e.textContent==='Copied to clipboard!'));
+});
+
+test('native system bars choose visible light glyphs on opaque navy and one inset owner, no fake or immersive controls',()=>{
+ const config=JSON.parse(fs.readFileSync(path.join(base,'capacitor.config.json'),'utf8'));
+ assert.deepEqual(config.plugins.SystemBars,{style:'DARK',hidden:false,insetsHandling:'disable'});
+ const main=fs.readFileSync(path.join(base,'android/app/src/main/java/io/github/ellamachine/brickdrop/MainActivity.java'),'utf8');
+ const policy=fs.readFileSync(path.join(base,'android/app/src/main/java/io/github/ellamachine/brickdrop/SystemBarPolicy.java'),'utf8');
+ const theme=fs.readFileSync(path.join(base,'android/app/src/main/res/values/styles.xml'),'utf8');
+ assert.match(main,/WindowCompat.enableEdgeToEdge/);assert.match(main,/Type.systemBars\(\)\s*\| WindowInsetsCompat.Type.displayCutout\(\)/);
+ assert.match(main,/ViewCompat.setOnApplyWindowInsetsListener/);assert.match(main,/setInsets\(barTypes, Insets.NONE\)/);assert.doesNotMatch(main,/WindowInsetsCompat.CONSUMED|controller.hide\(|IMMERSIVE|setSystemUiVisibility/);
+ assert.match(main,/controller.show\(WindowInsetsCompat.Type.systemBars\(\)\)/);
+ assert.match(main,/setAppearanceLightStatusBars\(SystemBarPolicy.USE_DARK_GLYPHS\)/);assert.match(main,/setAppearanceLightNavigationBars\(SystemBarPolicy.USE_DARK_GLYPHS\)/);
+ assert.match(policy,/BACKGROUND_ARGB = 0xFF0A0E1E/);assert.match(policy,/USE_DARK_GLYPHS = false/);assert.match(policy,/Math.max\(bottom, imeBottom\)/);
+ assert.match(main,/onResume\(\)[\s\S]*?refreshSystemBarAppearance/);assert.match(main,/onWindowFocusChanged\(boolean hasFocus\)[\s\S]*?if \(hasFocus\) refreshSystemBarAppearance/);
+ assert.equal((theme.match(/android:windowLightNavigationBar">false</g)||[]).length,2);
+ assert.equal((theme.match(/android:windowLightStatusBar">false</g)||[]).length,2);
 });
