@@ -12,7 +12,7 @@ root = ET.parse(evidence / "manifest.xml").getroot()
 android = "{http://schemas.android.com/apk/res/android}"
 application = root.find("application")
 assert application is not None
-assert root.get("package") == "io.github.ellamachine.brickdrop" + (".admobqavoice7" if qa else "")
+assert root.get("package") == "io.github.ellamachine.brickdrop" + (".admobqavoice8" if qa else "")
 metadata = {m.get(android + "name"): m.get(android + "value") for m in application.findall("meta-data")}
 permissions = {p.get(android + "name") for p in root.findall("uses-permission")}
 for p in ("com.google.android.gms.permission.AD_ID", "android.permission.ACCESS_COARSE_LOCATION", "android.permission.ACCESS_FINE_LOCATION", "android.permission.VIBRATE"):
@@ -22,7 +22,7 @@ app_id = metadata.get("com.google.android.gms.ads.APPLICATION_ID")
 if qa:
     assert app_id == "ca-app-pub-3940256099942544~3347511713", app_id
     assert application.get(android + "allowBackup") == "false"
-    assert application.get(android + "label") == "Brick Drop (SYSTEM BARS TEST ADS)"
+    assert application.get(android + "label") == "Brick Drop (AUTO LEVELS TEST ADS)"
 else:
     assert app_id is None
     assert not any("ads" in (p.get(android + "name") or "").lower() for p in application.findall("provider"))

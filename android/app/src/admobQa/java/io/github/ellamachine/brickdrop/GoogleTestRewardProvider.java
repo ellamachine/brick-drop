@@ -34,7 +34,7 @@ import java.util.List;
 final class GoogleTestRewardProvider implements BrickRewardProvider {
     private static final String TEST_APP_ID = "ca-app-pub-3940256099942544~3347511713";
     private static final String TEST_REWARDED_UNIT = "ca-app-pub-3940256099942544/5224354917";
-    private static final String QA_PACKAGE = "io.github.ellamachine.brickdrop.admobqavoice7";
+    private static final String QA_PACKAGE = "io.github.ellamachine.brickdrop.admobqavoice8";
     private final Activity activity;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final boolean qaPackage;
